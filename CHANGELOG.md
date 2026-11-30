@@ -1,3 +1,17 @@
+# dbt_zendesk v1.12.0
+
+[PR #305](https://github.com/fivetran/dbt_zendesk/pull/305) includes the following updates:
+
+## Schema/Data Change
+**1 total change • 0 possible breaking changes**
+
+| Data Model(s) | Change type | Old | New | Notes |
+| ------------- | ----------- | --- | --- | ----- |
+| [zendesk__ticket_summary](https://fivetran.github.io/dbt_zendesk/#!/model/model.zendesk.zendesk__ticket_summary) | Changed data | `unreplied_ticket_count` and `unreplied_unsolved_ticket_count` counted tickets where `total_agent_replies < 0`, which returned 0 for every account. | Both counts use `total_agent_replies = 0`. | `total_agent_replies` is coalesced to 0 upstream, so the previous condition could never be met. |
+
+## Contributors
+- [@porkedchop](https://github.com/porkedchop) ([PR #285](https://github.com/fivetran/dbt_zendesk/pull/285)) — Bishop Kammeraad: Reported and fixed the unreplied ticket counts.
+
 # dbt_zendesk v1.11.0
 
 [PR #300](https://github.com/fivetran/dbt_zendesk/pull/300) includes the following updates:
