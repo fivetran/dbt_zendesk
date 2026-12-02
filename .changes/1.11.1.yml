@@ -1,12 +1,24 @@
 version: 1.11.1
-pr_number: 304
+pr_number: 305
 bug_fixes:
-- description: Fixes non-deterministic `first_reply_time_calendar_minutes` and `first_reply_time_business_minutes`
+- title: Data output change
+  description: Fixes `unreplied_ticket_count` and `unreplied_unsolved_ticket_count`
+    in `zendesk__ticket_summary`, which counted tickets where `total_agent_replies
+    < 0` and returned 0 for every account.
+  details:
+  - Both counts now use `total_agent_replies = 0`. `total_agent_replies` is coalesced
+    to 0 upstream, so the previous condition could never be met.
+  - These two fields return real counts after you upgrade, where they previously returned
+    0 for every record. Expect a large jump in both values.
+- title: Data output change
+  description: Fixes non-deterministic `first_reply_time_calendar_minutes` and `first_reply_time_business_minutes`
     in `zendesk__ticket_metrics` for agent-created tickets whose first public comment
     shares a created timestamp with an internal comment. The tied internal comment
     no longer counts as preceding the first public comment, so first reply time runs
     to the agent's next public reply instead of depending on warehouse row order.
     Values may change for affected tickets.
-under_the_hood:
-- description: Adds seed tickets covering comments with tied timestamps.
-date: TBD
+contributors:
+- name: Bishop Kammeraad
+  github_handle: porkedchop
+  contribution: Reported and fixed the unreplied ticket counts.
+  pr_number: 285
