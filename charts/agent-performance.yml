@@ -186,11 +186,11 @@ queries:
         from weekly
       )
       select s.step, s.direction,
-        coalesce((select sum(t.delta) from steps t where t.ord < s.ord), 0)
-          as start_tickets,
-        coalesce((select sum(t.delta) from steps t where t.ord <= s.ord), 0)
-          as remaining_tickets
+        sum(case when t.ord < s.ord then t.delta else 0 end) as start_tickets,
+        sum(t.delta) as remaining_tickets
       from steps s
+      join steps t on t.ord <= s.ord
+      group by s.ord, s.step, s.direction
       order by s.ord
 
   focus_status:
