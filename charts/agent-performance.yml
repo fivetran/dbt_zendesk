@@ -168,7 +168,7 @@ queries:
       order by 1
 
   focus_waterfall:
-    dialect: bigquery
+    dialect: duckdb
     sql: |
       with weekly as (
         select week, assigned, solved,
@@ -176,22 +176,22 @@ queries:
         from {{ queries.focus_weekly }}
       ), steps as (
         select week_num * 2 - 1 as ord,
-          cast(week as string) || ' Assigned' as step,
+          cast(week as varchar) || ' Assigned' as step,
           'Assigned' as direction, assigned as delta
         from weekly
         union all
         select week_num * 2 as ord,
-          cast(week as string) || ' Currently solved' as step,
+          cast(week as varchar) || ' Currently solved' as step,
           'Currently solved' as direction, -solved as delta
         from weekly
       )
-      select step, direction,
-        sum(delta) over (order by ord rows between unbounded preceding and current row)
-          - delta as start_tickets,
-        sum(delta) over (order by ord rows between unbounded preceding and current row)
+      select s.step, s.direction,
+        coalesce((select sum(t.delta) from steps t where t.ord < s.ord), 0)
+          as start_tickets,
+        coalesce((select sum(t.delta) from steps t where t.ord <= s.ord), 0)
           as remaining_tickets
-      from steps
-      order by ord
+      from steps s
+      order by s.ord
 
   focus_status:
     dialect: duckdb
