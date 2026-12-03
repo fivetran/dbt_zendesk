@@ -191,7 +191,7 @@ charts:
           align: right
         median_first_reply_minutes:
           label: Median First Reply (min)
-          format: number_full
+          format: integer
           align: right
         median_resolution_minutes:
           label: Median Resolution (min)
@@ -207,7 +207,7 @@ charts:
           align: right
         avg_handoffs:
           label: Avg Handoffs
-          format: number_full
+          format: ",.2f"
           align: right
 
   focus_tickets:
