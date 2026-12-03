@@ -157,8 +157,8 @@ queries:
     sql: |
       select
         date_trunc('week', last_agent_assignment_date) as week,
-        count(*) as tickets_assigned,
-        sum(case when status in ('solved', 'closed') then 1 else 0 end) as tickets_solved
+        count(*) as assigned,
+        sum(case when status in ('solved', 'closed') then 1 else 0 end) as solved
       from {{ ref('zendesk__ticket_metrics') }}
       where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
         and {{ filter_date_range('last_agent_assignment_date', focus_date_range) }}
@@ -250,7 +250,7 @@ charts:
     query: focus_weekly
     type: bar
     x: week
-    y: [tickets_assigned, tickets_solved]
+    y: [assigned, solved]
     style:
       orientation: vertical
 
