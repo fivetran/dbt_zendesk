@@ -283,6 +283,8 @@ charts:
     style:
       orientation: vertical
       overlap: full
+      axis_x:
+        type: nominal
 
   focus_status_chart:
     title: Current Status of Assigned Tickets
