@@ -183,7 +183,8 @@ charts:
     value: median_first_reply_minutes
     style:
       value:
-        format: number_full
+        format:
+          spec: ',.2f'
 
   resolution_kpi:
     label: Median resolution (min)
