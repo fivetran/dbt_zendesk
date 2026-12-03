@@ -288,6 +288,7 @@ charts:
     layers:
       - type: line
         y: assigned
+        label: Assigned (line)
       - type: line
         y: solved
 
