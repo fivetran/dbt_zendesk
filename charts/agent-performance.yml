@@ -26,6 +26,13 @@ variables:
     options:
       query: assignees
 
+  focus_agent:
+    label: Focus agent
+    input: select
+    default: Sahil Kishor
+    options:
+      query: assignees
+
 queries:
   groups:
     dialect: duckdb
@@ -126,6 +133,45 @@ queries:
       where solved >= 5
       order by median_resolution_minutes desc
 
+  focus_kpis:
+    dialect: duckdb
+    sql: |
+      select
+        count(*) as tickets,
+        sum(case when status in ('solved', 'closed') then 1 else 0 end) as solved,
+        sum(case when status in ('new', 'open', 'pending', 'hold') then 1 else 0 end) as unsolved,
+        sum(case when ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+          / nullif(sum(case when ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0) as csat_rate
+      from {{ ref('zendesk__ticket_metrics') }}
+      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
+        and {{ filter('group_name', group) }}
+        and {{ filter('assignee_name', focus_agent, unset='deny') }}
+
+  focus_weekly:
+    dialect: duckdb
+    sql: |
+      select date_trunc('week', created_at) as week, count(*) as tickets
+      from {{ ref('zendesk__ticket_metrics') }}
+      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
+        and {{ filter('group_name', group) }}
+        and {{ filter('assignee_name', focus_agent, unset='deny') }}
+      group by 1
+      order by 1
+
+  focus_status:
+    dialect: duckdb
+    sql: |
+      select status, count(*) as tickets
+      from {{ ref('zendesk__ticket_metrics') }}
+      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
+        and {{ filter('group_name', group) }}
+        and {{ filter('assignee_name', focus_agent, unset='deny') }}
+      group by 1
+      order by 2 desc
+
 charts:
   summary_table:
     title: Agent Summary
@@ -165,7 +211,57 @@ charts:
           format: number_full
           align: right
 
+  focus_tickets:
+    label: Tickets
+    query: focus_kpis
+    type: kpi
+    value: tickets
+
+  focus_solved:
+    label: Currently Solved
+    query: focus_kpis
+    type: kpi
+    value: solved
+
+  focus_unsolved:
+    label: Still Unsolved
+    query: focus_kpis
+    type: kpi
+    value: unsolved
+
+  focus_csat:
+    label: CSAT
+    query: focus_kpis
+    type: kpi
+    value: csat_rate
+    style:
+      value:
+        format: percent_whole
+
+  focus_volume:
+    title: Tickets Created per Week
+    query: focus_weekly
+    type: line
+    x: week
+    y: tickets
+
+  focus_status_chart:
+    title: Current Status of Created Tickets
+    query: focus_status
+    type: bar
+    x: status
+    y: tickets
+
 rows:
   - text: |
       [Overview](./overview) · [Backlog](./backlog) · **Agent performance** · [SLA](./sla)
   - summary_table
+  - title: Agent Focus
+    text: |
+      Choose a **Focus agent** above for a single-agent view. This section uses
+      the selected date range and group, independent of the Assignee filter on
+      the summary table. Status and CSAT are current for tickets created in the
+      selected period; CSAT includes only good and bad ratings.
+    rows:
+      - cols: [focus_tickets, focus_solved, focus_unsolved, focus_csat]
+      - cols: [focus_volume, focus_status_chart]
