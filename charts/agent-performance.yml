@@ -288,8 +288,10 @@ charts:
     layers:
       - type: line
         y: assigned
+        label: Assigned (line)
       - type: line
         y: solved
+        label: Currently solved (line)
 
   focus_weekly_difference:
     title: Weekly Difference — Assigned Minus Currently Solved
@@ -323,6 +325,5 @@ rows:
       CSAT includes only good and bad ratings.
     rows:
       - cols: [focus_tickets, focus_solved, focus_unsolved, focus_csat]
-      - cols:
-          - rows: [focus_volume, focus_weekly_difference]
-          - focus_status_chart
+      - cols: [focus_volume, focus_status_chart]
+      - focus_weekly_difference
