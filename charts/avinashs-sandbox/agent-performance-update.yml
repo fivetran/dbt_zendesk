@@ -7,13 +7,14 @@ notes: |
   Zero-minute resolutions remain valid observations in the medians.
 
 text: |
-  Resolution rankings require at least five solved tickets per agent; CSAT
-  rankings require five rated tickets. A ranking is empty when nobody qualifies.
+  Agents are ranked by tickets assigned in the selected period. Median first reply and resolution
+  are exact medians. CSAT needs rated tickets, so agents with none show a dash.
 
 style:
+  formats:
+    one_decimal: ',.1f'
   footer:
     text: "Mirrors the Zendesk Support dashboard: Assignee activity and Agent updates tabs"
-    link: https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance
 
 variables:
   group:
@@ -104,35 +105,41 @@ queries:
       group by 1
       order by tickets desc
 
-  agent_csat:
+  top_agents:
     dialect: duckdb
     sql: |
-      select
-        assignee_name,
-        (sum(case when ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)) / nullif(sum(case when ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0) as csat_rate,
-        sum(case when ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end) as rated_tickets
+      select assignee_name, tickets
+      from {{ queries.agent_summary }}
+      order by tickets desc
+      limit 15
+
+  agent_comments:
+    dialect: duckdb
+    sql: |
+      select assignee_name, 'Public' as comment_type, sum(count_public_agent_comments) as comments
       from {{ ref('zendesk__ticket_metrics') }}
       where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
-          and assignee_name is not null
-        and ticket_satisfaction_score in ('good', 'bad')
+        and assignee_name is not null
         and {{ filter_date_range('created_at', date_range) }}
         and {{ filter('assignee_name', assignee) }}
-          and {{ filter('group_name', group) }}
+        and {{ filter('group_name', group) }}
+        and assignee_name in (select assignee_name from {{ queries.top_agents }})
       group by 1
-      having sum(case when ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end) >= 5
-      order by 2 desc
-
-  agent_resolution:
-    dialect: duckdb
-    sql: |
-      select assignee_name, median_resolution_minutes
-      from {{ queries.agent_summary }}
-      where solved >= 5
-      order by median_resolution_minutes desc
-
+      union all
+      select assignee_name, 'Internal', sum(count_internal_comments)
+      from {{ ref('zendesk__ticket_metrics') }}
+      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and assignee_name is not null
+        and {{ filter_date_range('created_at', date_range) }}
+        and {{ filter('assignee_name', assignee) }}
+        and {{ filter('group_name', group) }}
+        and assignee_name in (select assignee_name from {{ queries.top_agents }})
+      group by 1
+      order by 1, 2
 charts:
   summary_table:
     title: Agent Summary
+    subtitle: Who needs support or recognition? Red CSAT is under 90%
     query: agent_summary
     type: table
     style:
@@ -147,57 +154,52 @@ charts:
           align: right
         median_first_reply_minutes:
           label: Median First Reply (min)
-          format: number_full
+          format: integer
           align: right
         median_resolution_minutes:
           label: Median Resolution (min)
-          format: number_full
+          format: integer
           align: right
         csat_rate:
           label: CSAT (%)
           format: percent_whole
           align: right
+          conditional:
+            - lt: 0.9
+              tone: negative
+              glyph: "●"
         one_touch_rate:
           label: One-touch (%)
           format: percent_whole
           align: right
         avg_handoffs:
           label: Avg Handoffs
-          format: number_full
+          format: one_decimal
           align: right
 
   workload_chart:
     title: Tickets by Agent
-    query: agent_summary
+    subtitle: Who carries the load? Top 15 agents by tickets
+    query: top_agents
     type: bar
     x: assignee_name
     y: tickets
 
-  resolution_chart:
-    title: Median Resolution (min)
-    subtitle: Agents with 5+ solved tickets
-    warnings_ignore: [WARN-QUERY-RETURNED-ZERO-ROWS]
-    query: agent_resolution
+  comments_chart:
+    title: Agent Comments
+    subtitle: How much effort goes into each ticket? Public vs internal comments, top 15 agents
+    query: agent_comments
     type: bar
     x: assignee_name
-    y: median_resolution_minutes
-
-  csat_chart:
-    title: CSAT
-    subtitle: Agents with 5+ rated tickets
-    warnings_ignore: [WARN-QUERY-RETURNED-ZERO-ROWS]
-    query: agent_csat
-    type: bar
-    x: assignee_name
-    y: csat_rate
-    y_label: CSAT (%)
+    y: comments
+    color: comment_type
     style:
-      axis_y:
-        labels:
-          format: percent_whole
+      stack: zero
 
 rows:
   - text: |
       [Overview](./overview) · [Backlog](./backlog) · **Agent performance** · [SLA](./sla) · [Satisfaction](./satisfaction)
   - summary_table
-  - cols: [workload_chart, resolution_chart, csat_chart]
+  - cols: [workload_chart, comments_chart]
+  - text: |
+      Zendesk Support dashboard equivalents: [Assignee activity tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title10) · [Agent updates tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title13)
