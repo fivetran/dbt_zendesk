@@ -254,7 +254,7 @@ charts:
     style:
       orientation: vertical
       stack: none
-      overlap: full
+      overlap: 0.8
 
   focus_status_chart:
     title: Current Status of Assigned Tickets
