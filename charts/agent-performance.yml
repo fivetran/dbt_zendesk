@@ -167,13 +167,6 @@ queries:
       group by 1
       order by 1
 
-  focus_weekly_gap:
-    dialect: duckdb
-    sql: |
-      select week, assigned, solved, assigned - solved as assigned_minus_solved
-      from {{ queries.focus_weekly }}
-      order by week
-
   focus_waterfall:
     dialect: duckdb
     sql: |
@@ -279,27 +272,19 @@ charts:
         format: percent_whole
 
   focus_volume:
-    title: Assigned vs Currently Solved by Assignment Week
-    subtitle: Shading shows assigned tickets not currently solved or closed.
-    query: focus_weekly_gap
-    type: area
-    x: week
-    y: [solved, assigned_minus_solved]
-    layers:
-      - type: line
-        y: assigned
-      - type: line
-        y: solved
-
-  focus_weekly_difference:
-    title: Weekly Difference — Assigned Minus Currently Solved
-    subtitle: Solved is a subset of assigned, so the bars cannot be negative.
-    query: focus_weekly_gap
+    title: Assigned-to-Unsolved Ticket Bridge by Assignment Week
+    subtitle: Adds assigned tickets, then subtracts those currently solved or closed; not historical backlog.
+    query: focus_waterfall
     type: bar
-    x: week
-    y: assigned_minus_solved
+    x: step
+    y_start: start_tickets
+    y: remaining_tickets
+    color: direction
     style:
       orientation: vertical
+      overlap: full
+      axis_x:
+        type: nominal
 
   focus_status_chart:
     title: Current Status of Assigned Tickets
@@ -323,6 +308,4 @@ rows:
       CSAT includes only good and bad ratings.
     rows:
       - cols: [focus_tickets, focus_solved, focus_unsolved, focus_csat]
-      - cols:
-          - rows: [focus_volume, focus_weekly_difference]
-          - focus_status_chart
+      - cols: [focus_volume, focus_status_chart]
