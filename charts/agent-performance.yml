@@ -168,7 +168,7 @@ queries:
       order by 1
 
   focus_waterfall:
-    dialect: duckdb
+    dialect: bigquery
     sql: |
       with weekly as (
         select week, assigned, solved,
@@ -176,12 +176,12 @@ queries:
         from {{ queries.focus_weekly }}
       ), steps as (
         select week_num * 2 - 1 as ord,
-          cast(week as varchar) || ' Assigned' as step,
+          cast(week as string) || ' Assigned' as step,
           'Assigned' as direction, assigned as delta
         from weekly
         union all
         select week_num * 2 as ord,
-          cast(week as varchar) || ' Currently solved' as step,
+          cast(week as string) || ' Currently solved' as step,
           'Currently solved' as direction, -solved as delta
         from weekly
       )
