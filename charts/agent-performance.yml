@@ -27,7 +27,6 @@ variables:
       query: assignees
 
   focus_agent:
-    label: Focus agent
     input: select
     default: Sahil Kishor
     options:
