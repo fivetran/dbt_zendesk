@@ -165,38 +165,7 @@ charts:
           format: number_full
           align: right
 
-  workload_chart:
-    title: Tickets by Agent
-    query: agent_summary
-    type: bar
-    x: assignee_name
-    y: tickets
-
-  resolution_chart:
-    title: Median Resolution (min)
-    subtitle: Agents with 5+ solved tickets
-    warnings_ignore: [WARN-QUERY-RETURNED-ZERO-ROWS]
-    query: agent_resolution
-    type: bar
-    x: assignee_name
-    y: median_resolution_minutes
-
-  csat_chart:
-    title: CSAT
-    subtitle: Agents with 5+ rated tickets
-    warnings_ignore: [WARN-QUERY-RETURNED-ZERO-ROWS]
-    query: agent_csat
-    type: bar
-    x: assignee_name
-    y: csat_rate
-    y_label: CSAT (%)
-    style:
-      axis_y:
-        labels:
-          format: percent_whole
-
 rows:
   - text: |
       [Overview](./overview) · [Backlog](./backlog) · **Agent performance** · [SLA](./sla)
   - summary_table
-  - cols: [workload_chart, resolution_chart, csat_chart]
