@@ -253,6 +253,8 @@ charts:
     y: [assigned, solved]
     style:
       orientation: vertical
+      stack: none
+      overlap: full
 
   focus_status_chart:
     title: Current Status of Assigned Tickets
