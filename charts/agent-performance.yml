@@ -289,9 +289,9 @@ charts:
   focus_status_chart:
     title: Current Status of Assigned Tickets
     query: focus_status
-    type: bar
-    x: status
-    y: tickets
+    type: pie
+    color: status
+    theta: tickets
 
 rows:
   - text: |
