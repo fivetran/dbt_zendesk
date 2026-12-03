@@ -291,6 +291,7 @@ charts:
         label: Assigned (line)
       - type: line
         y: solved
+        label: Currently solved (line)
 
   focus_weekly_difference:
     title: Weekly Difference — Assigned Minus Currently Solved
