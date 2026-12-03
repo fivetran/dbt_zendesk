@@ -176,12 +176,12 @@ queries:
         from {{ queries.focus_weekly }}
       ), steps as (
         select week_num * 2 - 1 as ord,
-          cast(week as varchar) || ' Assigned' as step,
+          strftime(week, '%y-%m-%d') || ' +' as step,
           'Assigned' as direction, assigned as delta
         from weekly
         union all
         select week_num * 2 as ord,
-          cast(week as varchar) || ' Currently solved' as step,
+          strftime(week, '%y-%m-%d') || ' -' as step,
           'Currently solved' as direction, -solved as delta
         from weekly
       )
