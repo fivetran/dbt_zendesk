@@ -325,6 +325,5 @@ rows:
       CSAT includes only good and bad ratings.
     rows:
       - cols: [focus_tickets, focus_solved, focus_unsolved, focus_csat]
-      - cols:
-          - rows: [focus_volume, focus_weekly_difference]
-          - focus_status_chart
+      - cols: [focus_volume, focus_status_chart]
+      - focus_weekly_difference
