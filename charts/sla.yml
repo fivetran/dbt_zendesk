@@ -168,6 +168,9 @@ charts:
     color: metric
     height: 240
     style:
+      axis_y:
+        title:
+          visible: false
       marks:
         point:
           size: 16
