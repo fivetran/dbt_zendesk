@@ -106,7 +106,13 @@ queries:
           ) as four_smooth
         from weekly
       )
-      select week, metric,
+      select week,
+        case metric
+          when 'first_reply_time' then 'First reply'
+          when 'next_reply_time' then 'Next reply'
+          when 'requester_wait_time' then 'Requester wait'
+          else metric
+        end as metric,
         avg(four_smooth) over (
           partition by metric order by week
           rows between 1 preceding and current row
