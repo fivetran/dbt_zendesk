@@ -84,36 +84,6 @@ queries:
       group by 1, 2
       order by 1, 2
 
-  attainment_smoothed:
-    formats:
-      smoothed_attainment_rate: percent_whole
-    dialect: duckdb
-    sql: |
-      with weekly as (
-        select * from {{ queries.attainment_by_week }}
-      )
-      select a.week, a.metric,
-        case a.metric
-          when 'first_reply_time' then 'First reply'
-          when 'next_reply_time' then 'Next reply'
-          when 'requester_wait_time' then 'Requester wait'
-          else replace(a.metric, '_', ' ')
-        end as line_metric,
-        case when a.week = max(a.week) over (partition by a.metric)
-          then case a.metric
-            when 'first_reply_time' then 'First reply'
-            when 'next_reply_time' then 'Next reply'
-            when 'requester_wait_time' then 'Requester wait'
-            else replace(a.metric, '_', ' ')
-          end else '' end as endpoint_label,
-        avg(b.attainment_rate) as smoothed_attainment_rate
-      from weekly a
-      join weekly b
-        on b.metric = a.metric
-        and b.week between a.week - interval 21 day and a.week
-      group by a.week, a.metric
-      order by a.week, a.metric
-
   recent_breaches:
     dialect: duckdb
     sql: |
@@ -133,15 +103,6 @@ queries:
         and {{ filter('metric', metric) }}
       order by sla_breach_at desc
       limit 100
-
-style:
-  charts:
-    category_colors:
-      metric:
-        values:
-          first_reply_time: category.blue.light
-          next_reply_time: category.sky.light
-          requester_wait_time: category.green.light
 
 charts:
   events_kpi:
@@ -206,33 +167,7 @@ charts:
     y: attainment_rate
     y_label: Attainment (%)
     color: metric
-    height: 500
-    layers:
-      - type: line
-        query: attainment_smoothed
-        x: week
-        y: smoothed_attainment_rate
-        color: line_metric
-        key: false
-        style:
-          marks:
-            line:
-              curve: monotone
-              labels:
-                visible: true
-                field: endpoint_label
-                dx: 12
-                font:
-                  size: 11
-                  weight: 600
-    style:
-      axis_y:
-        position: left
-      key:
-        visible: false
-      marks:
-        point:
-          size: 20
+    height: 240
 
   breaches_table:
     title: Recent Breaches
