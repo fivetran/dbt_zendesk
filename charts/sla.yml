@@ -221,7 +221,7 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    subtitle: "Dots show each week's results; lines smooth week-to-week swings by averaging nearby weeks twice."
+    subtitle: "Dots show weekly results; lines average nearby weeks twice to show the trend."
     query: attainment_smooth
     type: line
     x: week
