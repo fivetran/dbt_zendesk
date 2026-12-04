@@ -222,7 +222,7 @@ charts:
       key:
         type: direct
         direct:
-          position: end
+          position: overlay
       marks:
         line:
           curve: monotone
