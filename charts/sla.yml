@@ -165,9 +165,13 @@ charts:
     type: scatter
     x: week
     y: attainment_rate
-    y_label: Attainment (%)
     color: metric
     height: 240
+    style:
+      marks:
+        point:
+          size: 16
+          opacity: 0.5
 
   breaches_table:
     title: Recent Breaches
