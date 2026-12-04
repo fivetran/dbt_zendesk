@@ -87,7 +87,7 @@ queries:
   attainment_smooth:
     formats:
       smooth_rate: percent_whole
-    dialect: duckdb
+    dialect: bigquery
     sql: |
       with four_point as (
         select week, metric,
