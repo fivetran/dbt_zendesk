@@ -142,11 +142,6 @@ style:
           first_reply_time: category.blue.light
           next_reply_time: category.sky.light
           requester_wait_time: category.green.light
-      line_metric:
-        values:
-          First reply: category.blue
-          Next reply: category.sky
-          Requester wait: category.green
 
 charts:
   events_kpi:
@@ -209,6 +204,7 @@ charts:
     type: scatter
     x: week
     y: attainment_rate
+    y_label: Attainment (%)
     color: metric
     height: 300
     layers:
