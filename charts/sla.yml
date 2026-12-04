@@ -226,8 +226,7 @@ charts:
       - type: scatter
         query: first_reply_points
         label: First reply observations
-        key:
-          visible: false
+        key: false
         x: week
         y: attainment_rate
         style:
@@ -238,8 +237,7 @@ charts:
       - type: scatter
         query: next_reply_points
         label: Next reply observations
-        key:
-          visible: false
+        key: false
         x: week
         y: attainment_rate
         style:
@@ -250,8 +248,7 @@ charts:
       - type: scatter
         query: requester_wait_points
         label: Requester wait observations
-        key:
-          visible: false
+        key: false
         x: week
         y: attainment_rate
         style:
