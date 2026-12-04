@@ -258,10 +258,11 @@ charts:
         categorical:
           palette: [category.blue, category.sky, category.green]
       axis_y:
-        title:
-          visible: false
+        position: left
       key:
-        visible: false
+        type: direct
+      padding:
+        right: 150
       marks:
         line:
           labels:
