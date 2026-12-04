@@ -26,6 +26,17 @@ variables:
     options:
       query: assignees
 
+  focus_agent:
+    input: select
+    default: Sahil Kishor
+    options:
+      query: assignees
+
+  focus_date_range:
+    label: Assigned between
+    input: daterange
+    default: last_90_days
+
 queries:
   groups:
     dialect: duckdb
@@ -83,6 +94,7 @@ queries:
       select
         t.assignee_name,
         count(*) as tickets,
+        count(*) as tickets_spark,
         sum(case when t.status in ('solved', 'closed') then 1 else 0 end) as solved,
         max(agent_medians.median_first_reply_minutes) as median_first_reply_minutes,
         max(agent_medians.median_resolution_minutes) as median_resolution_minutes,
@@ -125,6 +137,74 @@ queries:
       where solved >= 5
       order by median_resolution_minutes desc
 
+  focus_kpis:
+    dialect: duckdb
+    sql: |
+      select
+        count(*) as tickets,
+        sum(case when status in ('solved', 'closed') then 1 else 0 end) as solved,
+        sum(case when status in ('new', 'open', 'pending', 'hold') then 1 else 0 end) as unsolved,
+        sum(case when ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+          / nullif(sum(case when ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0) as csat_rate
+      from {{ ref('zendesk__ticket_metrics') }}
+      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('last_agent_assignment_date', focus_date_range) }}
+        and {{ filter('group_name', group) }}
+        and {{ filter('assignee_name', focus_agent, unset='deny') }}
+
+  focus_weekly:
+    dialect: duckdb
+    sql: |
+      select
+        date_trunc('week', last_agent_assignment_date) as week,
+        count(*) as assigned,
+        sum(case when status in ('solved', 'closed') then 1 else 0 end) as solved
+      from {{ ref('zendesk__ticket_metrics') }}
+      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('last_agent_assignment_date', focus_date_range) }}
+        and {{ filter('group_name', group) }}
+        and {{ filter('assignee_name', focus_agent, unset='deny') }}
+      group by 1
+      order by 1
+
+  focus_waterfall:
+    dialect: duckdb
+    sql: |
+      with weekly as (
+        select week, assigned, solved,
+          row_number() over (order by week) as week_num
+        from {{ queries.focus_weekly }}
+      ), steps as (
+        select week_num * 2 - 1 as ord,
+          strftime(week, '%y-%m-%d') || ' +' as step,
+          'Assigned' as direction, assigned as delta
+        from weekly
+        union all
+        select week_num * 2 as ord,
+          strftime(week, '%y-%m-%d') || ' -' as step,
+          'Currently solved' as direction, -solved as delta
+        from weekly
+      )
+      select s.step, s.direction,
+        sum(case when t.ord < s.ord then t.delta else 0 end) as start_tickets,
+        sum(t.delta) as remaining_tickets
+      from steps s
+      join steps t on t.ord <= s.ord
+      group by s.ord, s.step, s.direction
+      order by s.ord
+
+  focus_status:
+    dialect: duckdb
+    sql: |
+      select status, count(*) as tickets
+      from {{ ref('zendesk__ticket_metrics') }}
+      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('last_agent_assignment_date', focus_date_range) }}
+        and {{ filter('group_name', group) }}
+        and {{ filter('assignee_name', focus_agent, unset='deny') }}
+      group by 1
+      order by 2 desc
+
 charts:
   summary_table:
     title: Agent Summary
@@ -137,12 +217,15 @@ charts:
         tickets:
           format: integer
           align: right
+        tickets_spark:
+          label: Tickets Bar
+          spark: bar
         solved:
           format: integer
           align: right
         median_first_reply_minutes:
           label: Median First Reply (min)
-          format: number_full
+          format: integer
           align: right
         median_resolution_minutes:
           label: Median Resolution (min)
@@ -158,41 +241,71 @@ charts:
           align: right
         avg_handoffs:
           label: Avg Handoffs
-          format: number_full
+          format: ",.2f"
           align: right
 
-  workload_chart:
-    title: Tickets by Agent
-    query: agent_summary
-    type: bar
-    x: assignee_name
-    y: tickets
+  focus_tickets:
+    label: Tickets Assigned
+    query: focus_kpis
+    type: kpi
+    value: tickets
 
-  resolution_chart:
-    title: Median Resolution (min)
-    subtitle: Agents with 5+ solved tickets
-    warnings_ignore: [WARN-QUERY-RETURNED-ZERO-ROWS]
-    query: agent_resolution
-    type: bar
-    x: assignee_name
-    y: median_resolution_minutes
+  focus_solved:
+    label: Currently Solved
+    query: focus_kpis
+    type: kpi
+    value: solved
 
-  csat_chart:
-    title: CSAT
-    subtitle: Agents with 5+ rated tickets
-    warnings_ignore: [WARN-QUERY-RETURNED-ZERO-ROWS]
-    query: agent_csat
-    type: bar
-    x: assignee_name
-    y: csat_rate
-    y_label: CSAT (%)
+  focus_unsolved:
+    label: Still Unsolved
+    query: focus_kpis
+    type: kpi
+    value: unsolved
+
+  focus_csat:
+    label: CSAT
+    query: focus_kpis
+    type: kpi
+    value: csat_rate
     style:
-      axis_y:
-        labels:
-          format: percent_whole
+      value:
+        format: percent_whole
+
+  focus_volume:
+    title: Assigned-to-Unsolved Ticket Bridge by Assignment Week
+    subtitle: Adds assigned tickets, then subtracts those currently solved or closed; not historical backlog.
+    query: focus_waterfall
+    type: bar
+    x: step
+    y_start: start_tickets
+    y: remaining_tickets
+    color: direction
+    style:
+      orientation: vertical
+      overlap: full
+      axis_x:
+        type: nominal
+
+  focus_status_chart:
+    title: Current Status of Assigned Tickets
+    query: focus_status
+    type: pie
+    color: status
+    theta: tickets
 
 rows:
   - text: |
       [Overview](./overview) · [Backlog](./backlog) · **Agent performance** · [SLA](./sla)
   - summary_table
-  - cols: [workload_chart, resolution_chart, csat_chart]
+  - title: Agent Focus
+    text: |
+      Choose a **Focus agent** and **Assigned between** range above for a
+      single-agent view. This section uses the selected group but not the
+      summary table's Created between or Assignee filters. Tickets are credited
+      to their current assignee and dated by their last agent assignment.
+      Weekly solved counts show tickets assigned in that week that are
+      currently solved or closed, not tickets solved during that week.
+      CSAT includes only good and bad ratings.
+    rows:
+      - cols: [focus_tickets, focus_solved, focus_unsolved, focus_csat]
+      - cols: [focus_volume, focus_status_chart]
