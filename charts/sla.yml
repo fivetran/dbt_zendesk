@@ -84,6 +84,19 @@ queries:
       group by 1, 2
       order by 1, 2
 
+  attainment_smoothed:
+    formats:
+      smoothed_attainment_rate: percent_whole
+    dialect: duckdb
+    sql: |
+      select week, metric,
+        avg(attainment_rate) over (
+          partition by metric order by week
+          range between interval 21 days preceding and current row
+        ) as smoothed_attainment_rate
+      from {{ queries.attainment_by_week }}
+      order by week, metric
+
   recent_breaches:
     dialect: duckdb
     sql: |
@@ -168,10 +181,17 @@ charts:
     y_label: Attainment (%)
     color: metric
     height: 240
-    annotations:
-      - type: trend
-        fit: linear()
-        series: each
+    layers:
+      - type: line
+        query: attainment_smoothed
+        x: week
+        y: smoothed_attainment_rate
+        color: metric
+        label: 4-week rolling average
+        style:
+          marks:
+            line:
+              curve: monotone
     style:
       marks:
         point:
