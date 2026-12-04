@@ -242,12 +242,9 @@ charts:
               size: 9
               color: category.green.light
     style:
-      category_colors:
-        metric:
-          values:
-            first_reply_time: category.blue
-            next_reply_time: category.sky
-            requester_wait_time: category.green
+      color:
+        categorical:
+          palette: [category.blue, category.sky, category.green]
       axis_y:
         title:
           visible: false
