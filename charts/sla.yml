@@ -84,6 +84,51 @@ queries:
       group by 1, 2
       order by 1, 2
 
+  attainment_smooth:
+    formats:
+      smooth_rate: percent_whole
+    dialect: duckdb
+    sql: |
+      with four_point as (
+        select week, metric,
+          median(attainment_rate) over (
+            partition by metric order by week
+            rows between 1 preceding and 2 following
+          ) as four_median
+        from {{ queries.attainment_by_week }}
+      )
+      select week, metric,
+        median(four_median) over (
+          partition by metric order by week
+          rows between 1 preceding and current row
+        ) as smooth_rate
+      from four_point
+      order by week, metric
+
+  first_reply_points:
+    dialect: duckdb
+    sql: |
+      select week, attainment_rate
+      from {{ queries.attainment_by_week }}
+      where metric = 'first_reply_time'
+      order by week
+
+  next_reply_points:
+    dialect: duckdb
+    sql: |
+      select week, attainment_rate
+      from {{ queries.attainment_by_week }}
+      where metric = 'next_reply_time'
+      order by week
+
+  requester_wait_points:
+    dialect: duckdb
+    sql: |
+      select week, attainment_rate
+      from {{ queries.attainment_by_week }}
+      where metric = 'requester_wait_time'
+      order by week
+
   recent_breaches:
     dialect: duckdb
     sql: |
@@ -161,20 +206,58 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    query: attainment_by_week
-    type: scatter
+    subtitle: "4-2k smooth: a four-observation running median followed by a two-observation running median, separately for each metric."
+    query: attainment_smooth
+    type: line
     x: week
-    y: attainment_rate
+    y: smooth_rate
     color: metric
     height: 240
+    layers:
+      - type: scatter
+        query: first_reply_points
+        x: week
+        y: attainment_rate
+        style:
+          marks:
+            point:
+              size: 9
+              color: category.blue.light
+      - type: scatter
+        query: next_reply_points
+        x: week
+        y: attainment_rate
+        style:
+          marks:
+            point:
+              size: 9
+              color: category.sky.light
+      - type: scatter
+        query: requester_wait_points
+        x: week
+        y: attainment_rate
+        style:
+          marks:
+            point:
+              size: 9
+              color: category.green.light
     style:
+      category_colors:
+        metric:
+          values:
+            first_reply_time: category.blue
+            next_reply_time: category.sky
+            requester_wait_time: category.green
       axis_y:
         title:
           visible: false
+      key:
+        visible: false
       marks:
-        point:
-          size: 16
-          opacity: 0.5
+        line:
+          labels:
+            visible: last
+            field: metric
 
   breaches_table:
     title: Recent Breaches
