@@ -198,7 +198,7 @@ charts:
 
 rows:
   - text: |
-      [Overview](./overview) · [Backlog](./backlog) · **Agent performance** · [SLA](./sla) · [Satisfaction](./satisfaction)
+      [Overview](./overview-update) · [Backlog](./backlog) · **Agent performance** · [SLA](./sla) · [Satisfaction](./satisfaction)
   - summary_table
   - cols: [workload_chart, comments_chart]
   - text: |
