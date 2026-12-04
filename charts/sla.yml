@@ -99,6 +99,13 @@ queries:
           when 'requester_wait_time' then 'Requester wait'
           else replace(a.metric, '_', ' ')
         end as line_metric,
+        case when a.week = max(a.week) over (partition by a.metric)
+          then case a.metric
+            when 'first_reply_time' then 'First reply'
+            when 'next_reply_time' then 'Next reply'
+            when 'requester_wait_time' then 'Requester wait'
+            else replace(a.metric, '_', ' ')
+          end else '' end as endpoint_label,
         avg(b.attainment_rate) as smoothed_attainment_rate
       from weekly a
       join weekly b
@@ -198,32 +205,33 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    query: attainment_smoothed
-    type: line
+    query: attainment_by_week
+    type: scatter
     x: week
-    y: smoothed_attainment_rate
-    color: line_metric
-    height: 240
+    y: attainment_rate
+    color: metric
+    height: 300
     layers:
-      - type: scatter
-        query: attainment_by_week
+      - type: line
+        query: attainment_smoothed
         x: week
-        y: attainment_rate
-        color: metric
+        y: smoothed_attainment_rate
+        color: line_metric
         key: false
         style:
           marks:
-            point:
-              size: 20
+            line:
+              curve: monotone
+              labels:
+                visible: true
+                field: endpoint_label
+                dx: -8
     style:
       key:
         visible: false
       marks:
-        line:
-          curve: monotone
-          labels:
-            visible: last
-            field: line_metric
+        point:
+          size: 20
 
   breaches_table:
     title: Recent Breaches
