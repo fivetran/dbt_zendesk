@@ -191,7 +191,6 @@ charts:
     type: scatter
     x: week
     y: attainment_rate
-    y_label: Attainment (%)
     color: metric
     height: 240
     layers:
