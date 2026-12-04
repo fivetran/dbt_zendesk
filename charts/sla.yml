@@ -226,8 +226,6 @@ charts:
                   size: 11
                   weight: 600
     style:
-      padding:
-        right: 120
       axis_y:
         position: left
       key:
