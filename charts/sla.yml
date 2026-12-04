@@ -227,7 +227,7 @@ charts:
     x: week
     y: smooth_rate
     color: metric
-    height: 240
+    height: 340
     layers:
       - type: scatter
         query: first_reply_points
