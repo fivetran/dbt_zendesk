@@ -92,7 +92,7 @@ queries:
       with weekly as (
         select * from {{ queries.attainment_by_week }}
       )
-      select a.week, a.metric,
+      select a.week, a.metric, concat(a.metric, '_rolling') as line_metric,
         avg(b.attainment_rate) as smoothed_attainment_rate
       from weekly a
       join weekly b
@@ -120,6 +120,15 @@ queries:
         and {{ filter('metric', metric) }}
       order by sla_breach_at desc
       limit 100
+
+style:
+  charts:
+    category_colors:
+      metric:
+        values:
+          first_reply_time: category.blue.light
+          next_reply_time: category.sky.light
+          requester_wait_time: category.green.light
 
 charts:
   events_kpi:
@@ -190,8 +199,9 @@ charts:
         query: attainment_smoothed
         x: week
         y: smoothed_attainment_rate
-        color: metric
+        color: line_metric
         label: 4-week rolling average
+        key: false
         style:
           marks:
             line:
@@ -200,7 +210,6 @@ charts:
       marks:
         point:
           size: 20
-          opacity: 0.45
 
   breaches_table:
     title: Recent Breaches
