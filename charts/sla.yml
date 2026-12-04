@@ -89,13 +89,22 @@ queries:
       smooth_rate: percent_whole
     dialect: bigquery
     sql: |
-      with four_point as (
+      with weekly as (
+        select date_trunc(sla_applied_at, week(monday)) as week, metric,
+          sum(case when is_sla_breach then 0.0 else 1.0 end) / nullif(count(*), 0) as attainment_rate
+        from {{ ref('zendesk__sla_policies') }}
+        where not is_active_sla
+          and {{ filter_date_range('sla_applied_at', date_range) }}
+          and {{ filter('metric', metric) }}
+        group by 1, 2
+      ),
+      four_point as (
         select week, metric,
           avg(attainment_rate) over (
             partition by metric order by week
             rows between 1 preceding and 2 following
           ) as four_smooth
-        from {{ queries.attainment_by_week }}
+        from weekly
       )
       select week, metric,
         avg(four_smooth) over (
