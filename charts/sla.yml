@@ -217,12 +217,13 @@ charts:
               size: 20
     style:
       key:
-        type: direct
-        direct:
-          position: end
+        visible: false
       marks:
         line:
           curve: monotone
+          labels:
+            visible: last
+            field: line_metric
 
   breaches_table:
     title: Recent Breaches
