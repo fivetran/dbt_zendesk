@@ -206,7 +206,7 @@ charts:
     y: attainment_rate
     y_label: Attainment (%)
     color: metric
-    height: 440
+    height: 500
     layers:
       - type: line
         query: attainment_smoothed
