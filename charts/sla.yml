@@ -215,7 +215,7 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    subtitle: "4-2k smooth: four-point mean, then two-point mean, per metric."
+    subtitle: "4-2k smooth: 4-point mean, then 2-point mean."
     query: attainment_smooth
     type: line
     x: week
@@ -267,10 +267,8 @@ charts:
       padding:
         right: 150
       marks:
-        line:
-          labels:
-            visible: last
-            field: metric
+        point:
+          size: 0
 
   breaches_table:
     title: Recent Breaches
