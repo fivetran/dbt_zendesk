@@ -168,6 +168,14 @@ charts:
     y_label: Attainment (%)
     color: metric
     height: 240
+    annotations:
+      - type: trend
+        fit: linear()
+        series: each
+    style:
+      marks:
+        point:
+          size: 20
 
   breaches_table:
     title: Recent Breaches
