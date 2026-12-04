@@ -221,11 +221,15 @@ charts:
               labels:
                 visible: true
                 field: endpoint_label
-                dx: -105
+                dx: 12
                 font:
                   size: 11
                   weight: 600
     style:
+      padding:
+        right: 120
+      axis_y:
+        position: left
       key:
         visible: false
       marks:
