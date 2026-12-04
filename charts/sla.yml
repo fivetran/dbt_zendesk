@@ -225,6 +225,7 @@ charts:
     layers:
       - type: scatter
         query: first_reply_points
+        label: First reply observations
         x: week
         y: attainment_rate
         style:
@@ -234,6 +235,7 @@ charts:
               color: category.blue.light
       - type: scatter
         query: next_reply_points
+        label: Next reply observations
         x: week
         y: attainment_rate
         style:
@@ -243,6 +245,7 @@ charts:
               color: category.sky.light
       - type: scatter
         query: requester_wait_points
+        label: Requester wait observations
         x: week
         y: attainment_rate
         style:
