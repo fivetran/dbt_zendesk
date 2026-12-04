@@ -8,6 +8,11 @@ notes: |
   overriding the variable, and rebuild with `dbt run --full-refresh` after
   changing tracked history fields so existing incremental tables gain the columns.
 
+text: |
+  Who it's for: a team lead or agent deciding what to open next. Work the queue from the top (highest priority, then oldest) and watch whether the backlog grows.
+
+  Counts unsolved tickets. Age is days since created.
+
 style:
   charts:
     category_colors:
@@ -134,7 +139,10 @@ queries:
       where b.date_day = (select date_day from {{ queries.latest_day }})
         and {{ filter('b.priority', priority) }}
         and {{ filter('b.status', status) }}
-      order by age_days desc
+      order by
+        case coalesce(b.priority, 'none') when 'urgent' then 1 when 'high' then 2 when 'normal' then 3 when 'low' then 4 else 5 end,
+        age_days desc,
+        b.ticket_id
       limit 200
 
 charts:
@@ -194,7 +202,7 @@ charts:
 
   status_chart:
     title: Unsolved Tickets by Status
-    subtitle: Is the backlog growing? Unsolved tickets per day by status
+    subtitle: Is the backlog growing?
     query: backlog_by_status
     type: area
     x: date_day
@@ -206,7 +214,7 @@ charts:
 
   priority_chart:
     title: Unsolved Tickets by Priority
-    subtitle: Is urgent work piling up? Unsolved tickets per day by priority
+    subtitle: Is urgent work piling up?
     query: backlog_by_priority
     type: area
     x: date_day
@@ -218,7 +226,7 @@ charts:
 
   age_chart:
     title: Unsolved Tickets by Age
-    subtitle: What is going stale? Open tickets by days since created
+    subtitle: What is going stale?
     query: age_buckets
     type: bar
     x: age_bucket
@@ -234,8 +242,8 @@ charts:
             format: integer
 
   queue_table:
-    title: Current Queue, Oldest First
-    subtitle: Which ticket should I open next? Red age is over 30 days
+    title: Current Queue, Priority Then Age
+    subtitle: Which ticket next? Urgent first, then oldest; red is over 30 days
     query: current_queue
     type: table
     style:
