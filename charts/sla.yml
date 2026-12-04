@@ -91,14 +91,14 @@ queries:
     sql: |
       with four_point as (
         select week, metric,
-          median(attainment_rate) over (
+          avg(attainment_rate) over (
             partition by metric order by week
             rows between 1 preceding and 2 following
-          ) as four_median
+          ) as four_smooth
         from {{ queries.attainment_by_week }}
       )
       select week, metric,
-        median(four_median) over (
+        avg(four_smooth) over (
           partition by metric order by week
           rows between 1 preceding and current row
         ) as smooth_rate
@@ -206,7 +206,7 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    subtitle: "4-2k smooth: a four-observation running median followed by a two-observation running median, separately for each metric."
+    subtitle: "4-2k smooth: a four-observation moving average followed by a two-observation moving average, separately for each metric."
     query: attainment_smooth
     type: line
     x: week
