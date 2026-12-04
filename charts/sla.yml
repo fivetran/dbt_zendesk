@@ -89,13 +89,17 @@ queries:
       smoothed_attainment_rate: percent_whole
     dialect: duckdb
     sql: |
-      select week, metric,
-        avg(attainment_rate) over (
-          partition by metric order by week
-          range between interval 21 days preceding and current row
-        ) as smoothed_attainment_rate
-      from {{ queries.attainment_by_week }}
-      order by week, metric
+      with weekly as (
+        select * from {{ queries.attainment_by_week }}
+      )
+      select a.week, a.metric,
+        avg(b.attainment_rate) as smoothed_attainment_rate
+      from weekly a
+      join weekly b
+        on b.metric = a.metric
+        and b.week between a.week - interval 21 day and a.week
+      group by a.week, a.metric
+      order by a.week, a.metric
 
   recent_breaches:
     dialect: duckdb
