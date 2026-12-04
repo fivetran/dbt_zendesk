@@ -1,4 +1,3 @@
-aliases: [/avinashs-sandbox/agent-performance-update/]
 title: Zendesk Agent Performance
 notes: |
   Per-assignee workload, responsiveness, resolution, and CSAT from
@@ -8,14 +7,13 @@ notes: |
   Zero-minute resolutions remain valid observations in the medians.
 
 text: |
-  Agents are ranked by tickets assigned in the selected period. Median first reply and resolution
-  are exact medians. CSAT needs rated tickets, so agents with none show a dash.
+  Who it's for: a team lead coaching agents. Act on it by checking who carries the load, who is slow to reply, and who has low CSAT with enough ratings.
+
+  Agents are ranked by tickets in the period. CSAT shows a dash below the minimum rated tickets (default 5).
 
 style:
   formats:
     one_decimal: ',.1f'
-  footer:
-    text: "Mirrors the Zendesk Support dashboard: Assignee activity and Agent updates tabs"
 
 variables:
   group:
@@ -27,6 +25,14 @@ variables:
     label: Created between
     input: daterange
     default: last_90_days
+
+  min_rated:
+    label: Minimum rated tickets for CSAT
+    data_type: number
+    min: 1
+    max: 50
+    step: 1
+    default: 5
 
   assignee:
     input: multiselect
@@ -91,9 +97,12 @@ queries:
         t.assignee_name,
         count(*) as tickets,
         sum(case when t.status in ('solved', 'closed') then 1 else 0 end) as solved,
-        max(agent_medians.median_first_reply_minutes) as median_first_reply_minutes,
-        max(agent_medians.median_resolution_minutes) as median_resolution_minutes,
-        (sum(case when t.ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)) / nullif(sum(case when t.ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0) as csat_rate,
+        max(agent_medians.median_first_reply_minutes) * 60 as median_first_reply_seconds,
+        max(agent_medians.median_resolution_minutes) * 60 as median_resolution_seconds,
+        sum(case when t.ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end) as rated_tickets,
+        case when sum(case when t.ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end) >= {{ min_rated }}
+          then (sum(case when t.ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)) / sum(case when t.ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end)
+        end as csat_rate,
         (sum(case when t.is_one_touch_resolution then 1.0 else 0.0 end)) / nullif(sum(case when t.status in ('solved', 'closed') then 1 else 0 end), 0) as one_touch_rate,
         avg(cast(t.count_ticket_handoffs as double)) as avg_handoffs
       from {{ ref('zendesk__ticket_metrics') }} t
@@ -104,14 +113,14 @@ queries:
         and {{ filter('t.assignee_name', assignee) }}
         and {{ filter('t.group_name', group) }}
       group by 1
-      order by tickets desc
+      order by tickets desc, assignee_name
 
   top_agents:
     dialect: duckdb
     sql: |
       select assignee_name, tickets
       from {{ queries.agent_summary }}
-      order by tickets desc
+      order by tickets desc, assignee_name
       limit 15
 
   agent_comments:
@@ -153,12 +162,16 @@ charts:
         solved:
           format: integer
           align: right
-        median_first_reply_minutes:
-          label: Median First Reply (min)
-          format: integer
+        median_first_reply_seconds:
+          label: Median first reply
+          format: duration
           align: right
-        median_resolution_minutes:
-          label: Median Resolution (min)
+        median_resolution_seconds:
+          label: Median resolution
+          format: duration
+          align: right
+        rated_tickets:
+          label: Rated
           format: integer
           align: right
         csat_rate:
@@ -180,7 +193,7 @@ charts:
 
   workload_chart:
     title: Tickets by Agent
-    subtitle: Who carries the load? Top 15 agents by tickets
+    subtitle: Who carries the load? Top 15
     query: top_agents
     type: bar
     x: assignee_name
@@ -188,7 +201,7 @@ charts:
 
   comments_chart:
     title: Agent Comments
-    subtitle: How much effort goes into each ticket? Public vs internal comments, top 15 agents
+    subtitle: How much effort goes into tickets? Top 15
     query: agent_comments
     type: bar
     x: assignee_name
