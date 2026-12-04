@@ -200,6 +200,7 @@ charts:
       marks:
         point:
           size: 20
+          opacity: 0.45
 
   breaches_table:
     title: Recent Breaches
