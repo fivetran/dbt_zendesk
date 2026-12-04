@@ -159,7 +159,6 @@ charts:
     type: line
     x: month
     y: csat_rate
-    y_label: CSAT
     style:
       axis_y:
         labels:
