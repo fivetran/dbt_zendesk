@@ -206,6 +206,7 @@ charts:
 
   priority_chart:
     title: Unsolved Tickets by Priority
+    notes: They should all be endpoint labels.
     subtitle: Is urgent work piling up? Unsolved tickets per day by priority
     query: backlog_by_priority
     type: area
