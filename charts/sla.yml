@@ -200,32 +200,37 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    query: attainment_smoothed
-    type: line
+    query: attainment_by_week
+    type: scatter
     x: week
-    y: smoothed_attainment_rate
+    y: attainment_rate
     y_label: Attainment (%)
-    color: line_metric
-    height: 300
+    color: metric
+    height: 440
     layers:
-      - type: scatter
-        query: attainment_by_week
+      - type: line
+        query: attainment_smoothed
         x: week
-        y: attainment_rate
-        color: metric
+        y: smoothed_attainment_rate
+        color: line_metric
         key: false
         style:
           marks:
-            point:
-              size: 20
+            line:
+              curve: monotone
+              labels:
+                visible: true
+                field: endpoint_label
+                dx: -105
+                font:
+                  size: 11
+                  weight: 600
     style:
       key:
-        type: direct
-        direct:
-          position: overlay
+        visible: false
       marks:
-        line:
-          curve: monotone
+        point:
+          size: 20
 
   breaches_table:
     title: Recent Breaches
