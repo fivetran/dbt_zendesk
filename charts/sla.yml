@@ -269,7 +269,7 @@ charts:
       axis_y:
         position: left
       key:
-        type: direct
+        type: legend
       padding:
         right: 150
       marks:
