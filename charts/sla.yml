@@ -221,7 +221,7 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    subtitle: "4-wk smooth: 4-point mean, then 2-point mean."
+    subtitle: "Dots show each week's results; lines smooth week-to-week swings by averaging nearby weeks twice."
     query: attainment_smooth
     type: line
     x: week
