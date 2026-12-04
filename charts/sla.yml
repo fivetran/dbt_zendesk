@@ -215,7 +215,7 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    subtitle: "4-2k smooth: a four-observation moving average followed by a two-observation moving average, separately for each metric."
+    subtitle: "4-2k smooth: four-point mean, then two-point mean, per metric."
     query: attainment_smooth
     type: line
     x: week
@@ -226,6 +226,8 @@ charts:
       - type: scatter
         query: first_reply_points
         label: First reply observations
+        key:
+          visible: false
         x: week
         y: attainment_rate
         style:
@@ -236,6 +238,8 @@ charts:
       - type: scatter
         query: next_reply_points
         label: Next reply observations
+        key:
+          visible: false
         x: week
         y: attainment_rate
         style:
@@ -246,6 +250,8 @@ charts:
       - type: scatter
         query: requester_wait_points
         label: Requester wait observations
+        key:
+          visible: false
         x: week
         y: attainment_rate
         style:
