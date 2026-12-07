@@ -9,7 +9,7 @@ notes: |
 text: |
   Who it's for: a team lead coaching agents. Act on it by checking who carries the load, who is slow to reply, and who has low CSAT with enough ratings.
 
-  Agents are ranked by tickets in the period. CSAT shows a dash below the minimum rated tickets (default 5).
+  The table lists agents with at least the minimum rated tickets (default 5); choose All agents to see everyone, with a dash for CSAT below the minimum. The charts always show every agent.
 
 style:
   formats:
@@ -26,13 +26,32 @@ variables:
     input: daterange
     default: last_90_days
 
+  csat_target:
+    label: Red CSAT below (%)
+    data_type: number
+    min: 50
+    max: 100
+    step: 1
+    default: 90
+
+  agents_shown:
+    label: Show agents
+    options:
+      static: [With enough ratings, All agents]
+    default: With enough ratings
+
   min_rated:
-    label: Minimum rated tickets for CSAT
+    label: Minimum rated tickets
     data_type: number
     min: 1
     max: 50
     step: 1
     default: 5
+
+  channel:
+    input: multiselect
+    options:
+      query: channels
 
   assignee:
     input: multiselect
@@ -46,6 +65,16 @@ queries:
       select distinct group_name
       from {{ ref('zendesk__ticket_metrics') }}
       where group_name is not null and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
+      order by 1
+
+  channels:
+    dialect: duckdb
+    sql: |
+      select distinct created_channel as channel
+      from {{ ref('zendesk__ticket_metrics') }}
+      where created_channel is not null and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
       order by 1
 
   assignees:
@@ -55,6 +84,9 @@ queries:
       from {{ ref('zendesk__ticket_metrics') }}
       where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
           and assignee_name is not null
+          and {{ filter_date_range('created_at', date_range) }}
+          and {{ filter('group_name', group) }}
+          and {{ filter('created_channel', channel) }}
       order by 1
 
   # Exact medians: rank each value, then average the one or two middle rows.
@@ -87,12 +119,15 @@ queries:
           and {{ filter_date_range('created_at', date_range) }}
           and {{ filter('assignee_name', assignee) }}
           and {{ filter('group_name', group) }}
+          and {{ filter('created_channel', channel) }}
       ) ranked
       group by assignee_name
 
   agent_summary:
     dialect: duckdb
     sql: |
+      select *, coalesce(csat_rate < {{ csat_target }} / 100.0, false) as _csat_below_target
+      from (
       select
         t.assignee_name,
         count(*) as tickets,
@@ -112,7 +147,19 @@ queries:
         and {{ filter_date_range('t.created_at', date_range) }}
         and {{ filter('t.assignee_name', assignee) }}
         and {{ filter('t.group_name', group) }}
+        and {{ filter('t.created_channel', channel) }}
       group by 1
+      ) agents
+      order by tickets desc, assignee_name
+
+  # The table keeps only agents with enough rated tickets unless the reader asks for everyone.
+  # The workload and comments charts keep reading every agent.
+  agent_table:
+    dialect: duckdb
+    sql: |
+      select *
+      from {{ queries.agent_summary }}
+      where '{{ agents_shown }}' = 'All agents' or rated_tickets >= {{ min_rated }}
       order by tickets desc, assignee_name
 
   top_agents:
@@ -133,6 +180,7 @@ queries:
         and {{ filter_date_range('created_at', date_range) }}
         and {{ filter('assignee_name', assignee) }}
         and {{ filter('group_name', group) }}
+        and {{ filter('created_channel', channel) }}
         and assignee_name in (select assignee_name from {{ queries.top_agents }})
       group by 1
       union all
@@ -143,14 +191,15 @@ queries:
         and {{ filter_date_range('created_at', date_range) }}
         and {{ filter('assignee_name', assignee) }}
         and {{ filter('group_name', group) }}
+        and {{ filter('created_channel', channel) }}
         and assignee_name in (select assignee_name from {{ queries.top_agents }})
       group by 1
       order by 1, 2
 charts:
   summary_table:
     title: Agent Summary
-    subtitle: Who needs support or recognition? Red CSAT is under 90%
-    query: agent_summary
+    subtitle: Who needs support or recognition? Agents with enough ratings; red CSAT is below your target
+    query: agent_table
     type: table
     style:
       columns:
@@ -178,10 +227,6 @@ charts:
           label: CSAT (%)
           format: percent_whole
           align: right
-          conditional:
-            - lt: 0.9
-              tone: negative
-              glyph: "●"
         one_touch_rate:
           label: One-touch (%)
           format: percent_whole
@@ -190,6 +235,14 @@ charts:
           label: Avg Handoffs
           format: one_decimal
           align: right
+      row:
+        conditional:
+          _csat_below_target:
+            - eq: true
+              columns:
+                csat_rate:
+                  tone: negative
+                  glyph: "●"
 
   workload_chart:
     title: Tickets by Agent
