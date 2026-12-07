@@ -1,6 +1,6 @@
 {{ 
     config(
-        materialized='incremental',
+        materialized='table' if target.type == 'lakecompute' else 'incremental',
         partition_by = {'field': 'date_day', 'data_type': 'date', 'granularity': 'month' } if target.type not in ['spark', 'databricks', 'duckdb'] else ['date_day'],
         unique_key='ticket_day_id',
         incremental_strategy = 'merge' if target.type not in ('snowflake', 'postgres', 'redshift') else 'delete+insert',
