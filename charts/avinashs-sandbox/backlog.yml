@@ -40,7 +40,40 @@ variables:
     options:
       static: [new, open, pending, hold]
 
+  channel:
+    input: multiselect
+    options:
+      query: channels
+
+  assignee:
+    input: multiselect
+    options:
+      query: assignees
+
+  zendesk_subdomain:
+    label: Zendesk subdomain (for ticket links)
+    default: ""
+    notes: Your Zendesk account name, for example acme for acme.zendesk.com. Leave blank to show ticket numbers without links.
+
 queries:
+  channels:
+    dialect: duckdb
+    sql: |
+      select distinct created_channel as channel
+      from {{ ref('zendesk__ticket_backlog') }}
+      where created_channel is not null
+        and date_day = (select max(date_day) from {{ ref('zendesk__ticket_backlog') }})
+      order by 1
+
+  assignees:
+    dialect: duckdb
+    sql: |
+      select distinct assignee_name
+      from {{ ref('zendesk__ticket_backlog') }}
+      where assignee_name is not null
+        and date_day = (select max(date_day) from {{ ref('zendesk__ticket_backlog') }})
+      order by 1
+
   latest_day:
     dialect: duckdb
     sql: |
@@ -60,6 +93,8 @@ queries:
       where date_day = (select date_day from {{ queries.latest_day }})
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
+        and {{ filter('created_channel', channel) }}
+        and {{ filter('assignee_name', assignee) }}
 
   queue_extras:
     dialect: duckdb
@@ -72,6 +107,8 @@ queries:
       where b.date_day = (select date_day from {{ queries.latest_day }})
         and {{ filter('b.priority', priority) }}
         and {{ filter('b.status', status) }}
+        and {{ filter('b.created_channel', channel) }}
+        and {{ filter('b.assignee_name', assignee) }}
 
   age_buckets:
     dialect: duckdb
@@ -95,6 +132,8 @@ queries:
         where b.date_day = (select date_day from {{ queries.latest_day }})
           and {{ filter('b.priority', priority) }}
           and {{ filter('b.status', status) }}
+          and {{ filter('b.created_channel', channel) }}
+          and {{ filter('b.assignee_name', assignee) }}
       ) aged
       group by 1, 2
       order by 2
@@ -107,6 +146,8 @@ queries:
       where {{ filter_date_range('date_day', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
+        and {{ filter('created_channel', channel) }}
+        and {{ filter('assignee_name', assignee) }}
       group by 1, 2
       order by 1, 2
 
@@ -118,6 +159,8 @@ queries:
       where {{ filter_date_range('date_day', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
+        and {{ filter('created_channel', channel) }}
+        and {{ filter('assignee_name', assignee) }}
       group by 1, 2
       order by 1, 2
 
@@ -132,13 +175,16 @@ queries:
         b.created_channel as channel,
         m.assignee_name,
         date_diff('day', cast(m.created_at as date), current_date) as age_days,
-        case when coalesce(m.total_agent_replies, 0) = 0 then 'No reply' else 'Replied' end as reply_state
+        case when coalesce(m.total_agent_replies, 0) = 0 then 'No reply' else 'Replied' end as reply_state,
+        case when coalesce(cast({{ zendesk_subdomain }} as varchar), '') = '' then '' else 'https://' || cast({{ zendesk_subdomain }} as varchar) || '.zendesk.com/agent/tickets/' || cast(b.ticket_id as varchar) end as ticket_url
       from {{ ref('zendesk__ticket_backlog') }} b
       left join {{ ref('zendesk__ticket_metrics') }} m
         on m.ticket_id = b.ticket_id and m.source_relation = b.source_relation
       where b.date_day = (select date_day from {{ queries.latest_day }})
         and {{ filter('b.priority', priority) }}
         and {{ filter('b.status', status) }}
+        and {{ filter('b.created_channel', channel) }}
+        and {{ filter('b.assignee_name', assignee) }}
       order by
         case coalesce(b.priority, 'none') when 'urgent' then 1 when 'high' then 2 when 'normal' then 3 when 'low' then 4 else 5 end,
         age_days desc,
@@ -210,6 +256,12 @@ charts:
     color: status
     style:
       stack: zero
+      key:
+        type: direct
+        direct:
+          position: end
+      axis_y:
+        position: left
     height: 240
 
   priority_chart:
@@ -222,6 +274,12 @@ charts:
     color: priority
     style:
       stack: zero
+      key:
+        type: direct
+        direct:
+          position: end
+      axis_y:
+        position: left
     height: 240
 
   age_chart:
@@ -231,7 +289,7 @@ charts:
     type: bar
     x: age_bucket
     y: tickets
-    height: 240
+    height: 270
     sort:
       by: bucket_order
     style:
@@ -251,6 +309,9 @@ charts:
         ticket_id:
           label: Ticket
           format: id
+          link: "{{ ticket_url }}"
+        ticket_url:
+          visible: false
         age_days:
           label: Age (days)
           format: integer
