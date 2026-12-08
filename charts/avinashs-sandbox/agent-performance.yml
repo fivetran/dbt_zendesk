@@ -7,6 +7,9 @@ notes: |
   Zero-minute resolutions remain valid observations in the medians.
   The table lists agents with at least the minimum rated tickets (set 0 for everyone; CSAT shows a dash below the minimum). The charts always show every agent.
 
+links:
+  open: new_tab
+
 text: |
   For a team lead coaching agents: see who carries the load, who is slow to reply, and who has low CSAT.
 
