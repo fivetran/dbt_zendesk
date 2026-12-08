@@ -335,4 +335,4 @@ rows:
   - age_chart
   - queue_table
   - text: |
-      Zendesk Support dashboard equivalents: [Unsolved tickets tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title16) · [Backlog tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title19)
+      Zendesk equivalents: [Unsolved tickets](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title16) · [Backlog](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title19)
