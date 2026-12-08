@@ -1,5 +1,6 @@
 title: Zendesk Support Overview
 notes: |
+  Counts tickets by created date, except Solved (by solved date) and Unsolved now (all open tickets at the end of the period). Times are calendar time; the heatmap uses UTC plus the offset you set.
   Ticket volume, backlog, first-reply and resolution medians, CSAT, and the
   intake mix by channel and priority. Every number comes from the
   `zendesk__ticket_metrics` model this package builds, so it reads the same on
@@ -8,10 +9,11 @@ notes: |
   line counts first resolutions in the period, including tickets created earlier or later reopened.
   The first week of the window may be partial.
 
-text: |
-  Who it's for: a support lead checking team health each day. Act on it by adding staff, escalating, or opening the Backlog or SLA board.
+links:
+  open: new_tab
 
-  Counts tickets by created date, except Solved (by solved date) and Unsolved now (all open tickets at the end of the period). Times are calendar time; hour charts use UTC plus the offset you set. Arrows compare with the previous period of the same length; CSAT turns red below your target.
+text: |
+  For a support lead checking team health each day: add staff, escalate, or open the Backlog or SLA board. Arrows compare with the previous period of the same length; CSAT turns red below 90%.
 
 variables:
   date_range:
@@ -33,14 +35,6 @@ variables:
     input: multiselect
     options:
       query: groups
-
-  csat_target:
-    label: Red CSAT below (%)
-    data_type: number
-    min: 50
-    max: 100
-    step: 1
-    default: 90
 
   hour_format:
     label: Show hours as
@@ -172,7 +166,7 @@ queries:
       ), w as (
         select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) * interval 1 day as date) as ps from b
       )
-      select *, coalesce(csat_rate < {{ csat_target }} / 100.0, false) as _csat_below_target
+      select *, coalesce(csat_rate < 0.9, false) as _csat_below_target
       from (
       select
         sum(case when cur then 1 else 0 end) as tickets_created,
@@ -305,32 +299,6 @@ queries:
         and {{ filter('group_name', group) }}
       group by 1, 2
       order by 2
-
-  created_by_hour:
-    dialect: duckdb
-    sql: |
-      select
-        hour_of_day,
-        case when '{{ hour_format }}' = 'AM/PM' then
-          case when hour_of_day = 0 then 'Midnight'
-            when hour_of_day = 12 then 'Noon'
-            when hour_of_day < 12 then cast(hour_of_day as varchar) || ' AM'
-            else cast(hour_of_day - 12 as varchar) || ' PM' end
-          else cast(hour_of_day as varchar) end as hour_label,
-        tickets * 1.0 / sum(tickets) over () as share_of_tickets
-      from (
-        select
-          extract(hour from created_at + cast({{ utc_offset }} as integer) * interval 1 hour) as hour_of_day,
-          count(*) as tickets
-        from {{ ref('zendesk__ticket_metrics') }}
-        where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
-          and {{ filter_date_range('created_at', date_range) }}
-          and {{ filter('priority', priority) }}
-          and {{ filter('created_channel', channel) }}
-          and {{ filter('group_name', group) }}
-        group by 1
-      ) h
-      order by 1
 
   # Complete day-by-hour grid (zeros included) so one sort key orders both axes.
   created_by_weekday_hour:
@@ -555,22 +523,6 @@ charts:
             visible: true
             format: percent_whole
 
-  hour_chart:
-    title: Tickets Created by Hour
-    subtitle: When do tickets arrive?
-    query: created_by_hour
-    type: bar
-    x: hour_label
-    y: share_of_tickets
-    sort:
-      by: hour_of_day
-    y_label: Share of tickets
-    style:
-      orientation: vertical
-      axis_y:
-        labels:
-          format: percent_whole
-
   weekday_chart:
     title: Tickets Created by Day and Hour
     subtitle: Which days and hours need the most staff?
@@ -587,8 +539,8 @@ rows:
       **Overview** · [Backlog](./backlog) · [Agent performance](./agent-performance) · [SLA](./sla) · [Satisfaction](./satisfaction)
   - cols: [created_kpi, solved_kpi, unsolved_kpi, csat_kpi, first_reply_kpi, resolution_kpi]
   - flow_chart
+  - weekday_chart
   - cols: [reply_bracket_chart, resolution_bracket_chart]
-  - cols: [hour_chart, weekday_chart]
   - cols: [channel_chart, priority_chart]
   - text: |
-      Zendesk Support dashboard equivalents: [Tickets tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title4) · [Efficiency tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title7)
+      Zendesk equivalents: [Tickets](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title4) · [Efficiency](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title7)
