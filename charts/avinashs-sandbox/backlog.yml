@@ -13,9 +13,11 @@ links:
   open: new_tab
 
 text: |
-  For a team lead or agent deciding what to open next: work the queue from the top and watch whether the backlog grows.
+  For a team lead or agent deciding what to open next.
 
 style:
+  variables:
+    position: top
   charts:
     category_colors:
       priority:
