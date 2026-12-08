@@ -45,19 +45,11 @@ By default, this package materializes the following final tables:
 
 ---
 
-## Visualizations
-This package ships a set of [dbt Charts](https://dbtcharts.com) boards in [`charts/`](https://github.com/fivetran/dbt_zendesk/tree/main/charts) built on the final output tables above: a support overview, the ticket backlog, agent performance, and SLA attainment. Every query is written in DuckDB SQL (`dialect: duckdb`), and dbt Charts translates it to your warehouse's SQL when it runs, so the boards render on every warehouse this package supports.
+## Dashboards with dbt Charts
 
-The boards need dbt Charts 0.10.1 or later. Locally, after `dbt deps` and `dbt run`, they appear under `zendesk/` in your dbt project. When your project does not declare its own dbt Charts sources, no `dbt_charts.yml` is needed: queries use the target in your local `profiles.yml`.
+This package includes Zendesk dashboards for [dbt Charts](https://dbtcharts.com). They read the models this package builds in your warehouse.
 
-In [dbt Charts Cloud](https://dbtcharts.com), connect a warehouse and configure the project's default source with your dbt target's database and base schema or dataset, before dbt appends package schema suffixes such as `_zendesk`. Cloud does not read your local `profiles.yml`. Keep the boards' `ref()` calls and `dialect: duckdb` declarations so the same boards resolve your models and run on your warehouse. See the [Cloud connection guide](https://docs.dbtcharts.com/cloud/connections/).
-
-Sibling-relative navigation works both when these boards are installed under `zendesk/` and when this package repository is opened directly with the boards at its root.
-
-```bash
-pip install dbt-charts
-dct serve            # from your dbt project root, after `dbt deps` and `dbt run`
-```
+Here's an example of the Zendesk Support Overview:
 
 <p align="center">
 <a href="https://github.com/fivetran/dbt_zendesk/blob/main/charts/overview.yml">
@@ -65,23 +57,34 @@ dct serve            # from your dbt project root, after `dbt deps` and `dbt run
 </a>
 </p>
 
-| Board | What it shows | Screenshot |
-|---|---|---|
-| [Support Overview](https://github.com/fivetran/dbt_zendesk/blob/main/charts/overview.yml) | Current status of the creation cohort, first-solved activity, CSAT, and response medians | [View](https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/dbt_charts/overview.png) |
-| [Ticket Backlog](https://github.com/fivetran/dbt_zendesk/blob/main/charts/backlog.yml) | Daily unsolved tickets and the current queue | [View](https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/dbt_charts/backlog.png) |
-| [Agent Performance](https://github.com/fivetran/dbt_zendesk/blob/main/charts/agent-performance.yml) | Workload, exact medians, CSAT, and solved-ticket one-touch rate; filter by group or assignee | [View](https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/dbt_charts/agent_performance.png) |
-| [SLA Attainment](https://github.com/fivetran/dbt_zendesk/blob/main/charts/sla.yml) | Completed SLA outcomes and attainment, plus recent breaches with business/calendar hour basis | [View](https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/dbt_charts/sla.png) |
+| Dashboard | Who it's for and what it answers |
+|---|---|
+| [Support Overview](https://github.com/fivetran/dbt_zendesk/blob/main/charts/overview.yml) | For support leads checking how the team is doing this period: ticket volume and reply and resolution times against the last period. |
+| [Ticket Backlog](https://github.com/fivetran/dbt_zendesk/blob/main/charts/backlog.yml) | For team leads and queue owners deciding what to work next: what is unsolved, how old it is, and what has had no reply. |
+| [SLA Attainment](https://github.com/fivetran/dbt_zendesk/blob/main/charts/sla.yml) | For managers tracking SLA commitments: where targets are met or missed. |
+| [Agent Performance](https://github.com/fivetran/dbt_zendesk/blob/main/charts/agent-performance.yml) | For managers coaching their team: workload, reply speed and resolution by agent. |
+| [Customer Satisfaction](https://github.com/fivetran/dbt_zendesk/blob/main/charts/satisfaction.yml) | For anyone watching CSAT: how it trends and where it dips by channel and group. |
 
-The overview and agent boards initially show the last 90 days; change the date picker to explore another period. Backlog history requires `status` and `priority` in `ticket_field_history_columns` (included by default). If you change that variable, run `dbt run --full-refresh` before using the board so existing incremental tables gain the tracked columns.
+The Ticket Backlog dashboard uses ticket field history. Keep the default `status` and `priority` fields in `ticket_field_history_columns` so everything runs correctly. If you change that list, run `dbt run --full-refresh`.
 
-To inspect a board's queries from your consuming dbt project:
+### Option 1: Use dbt Charts Cloud
+1. Add this package to your `packages.yml` and run it in your warehouse.
+2. Connect your dbt repository to [dbt Charts](https://dbtcharts.com).
+3. Connect your warehouse. Set the default source to your dbt target's database and base schema, without the suffix dbt adds for this package. See the [connection guide](https://docs.dbtcharts.com/platform/connections/).
+4. dbt Charts adds the Zendesk dashboards to your project's `charts/zendesk/` folder the first time it syncs.
+5. Open the dashboards. Use the [AI Wizard](https://docs.dbtcharts.com/platform/ai-wizard/) to ask questions or change them.
 
+### Option 2: Run locally
+1. Add this package to your `packages.yml`.
+2. Run:
 ```bash
-dct describe dbt_packages/zendesk/charts/overview.yml
-dct query dbt_packages/zendesk/charts/overview.yml kpis
+pip install --upgrade dbt-charts
+dbt deps && dbt run
+dct serve
 ```
+`dct serve` reads your dbt profile, so run it from your dbt project. The dashboards appear on your local server at `/zendesk/`. You don't need any other setup.
 
-The SQL and filter definitions are in each board's linked YAML. See the [dbt Charts documentation](https://docs.dbtcharts.com) for customizing boards.
+To work with AI locally, connect Claude or ChatGPT through the [MCP connector](https://docs.dbtcharts.com/platform/claude-chatgpt-connector/), or point a coding agent at your project with the [dct CLI](https://docs.dbtcharts.com/cli/ai-cli-and-mcp/).
 
 Earlier reports were also available for [visualization via Streamlit](https://github.com/fivetran/streamlit_zendesk) ([sample reports](https://fivetran-zendesk.streamlit.app/)).
 
@@ -105,7 +108,7 @@ Include the following zendesk package version in your `packages.yml` file:
 ```yml
 packages:
   - package: fivetran/zendesk
-    version: [">=1.11.0", "<1.12.0"]
+    version: [">=1.12.0", "<1.13.0"]
 ```
 > All required sources and staging models are now bundled into this transformation package. Do not include `fivetran/zendesk_source` in your `packages.yml` since this package has been deprecated.
 

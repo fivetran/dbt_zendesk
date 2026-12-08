@@ -1,14 +1,24 @@
 title: Zendesk Support Overview
 notes: |
+  Arrows compare with the previous period of the same length; CSAT turns red below 90%.
+  Counts tickets by created date, except Solved (by solved date) and Unsolved now (all open tickets at the end of the period). Times are calendar time; the heatmap uses UTC plus the offset you set.
   Ticket volume, backlog, first-reply and resolution medians, CSAT, and the
-  intake mix by channel, priority, and type. Every number comes from the
+  intake mix by channel and priority. Every number comes from the
   `zendesk__ticket_metrics` model this package builds, so it reads the same on
   every warehouse the package supports.
+  KPIs describe tickets created in the selected period and their current status. The first-solved
+  line counts first resolutions in the period, including tickets created earlier or later reopened.
+  The first week of the window may be partial.
+
+links:
+  open: new_tab
 
 text: |
-  KPIs describe tickets created in the selected period and their current status.
-  The first-solved trend counts first resolutions in the period, including tickets
-  created earlier or later reopened. Weeks without events have no point; the first and last weeks may be partial.
+  For a support lead checking team health each day.
+
+style:
+  variables:
+    position: top
 
 variables:
   date_range:
@@ -26,7 +36,35 @@ variables:
     options:
       query: channels
 
+  group:
+    input: multiselect
+    options:
+      query: groups
+
+  hour_format:
+    label: Show hours as
+    options:
+      static: [24-hour, AM/PM]
+    default: 24-hour
+
+  utc_offset:
+    label: Hours from UTC
+    data_type: number
+    min: -12
+    max: 14
+    step: 1
+    default: 0
+
 queries:
+  groups:
+    dialect: duckdb
+    sql: |
+      select distinct group_name
+      from {{ ref('zendesk__ticket_metrics') }}
+      where group_name is not null
+        and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+      order by 1
+
   channels:
     dialect: duckdb
     sql: |
@@ -36,72 +74,166 @@ queries:
         and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
       order by 1
 
-  # Exact medians: rank each value, then average the one or two middle rows.
+  # Exact medians for the selected period and the prior period of the same length:
+  # rank each value, then average the one or two middle rows.
   # Partitioning by `<col> is null` keeps nulls out of the 1..n ranking.
   medians:
     dialect: duckdb
     sql: |
+      with b_med as (
+        select cast('{{ date_range[0] }}' as date) as s, cast('{{ date_range[1] }}' as date) as e
+      ), w_med as (
+        select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) as date) as ps from b_med
+      )
       select
-        avg(case when reply_rn in (floor((reply_n + 1) / 2.0), ceil((reply_n + 1) / 2.0))
-            then cast(first_reply_time_calendar_minutes as double) end) as median_first_reply_minutes,
-        avg(case when resolution_rn in (floor((resolution_n + 1) / 2.0), ceil((resolution_n + 1) / 2.0))
-            then cast(first_resolution_calendar_minutes as double) end) as median_resolution_minutes
+        avg(case when period = 'current' and reply_rn in (floor((reply_n + 1) / 2.0), ceil((reply_n + 1) / 2.0))
+            then cast(frt as double) end) as median_first_reply_minutes,
+        avg(case when period = 'prior' and reply_rn in (floor((reply_n + 1) / 2.0), ceil((reply_n + 1) / 2.0))
+            then cast(frt as double) end) as prior_median_first_reply_minutes,
+        avg(case when period = 'current' and resolution_rn in (floor((resolution_n + 1) / 2.0), ceil((resolution_n + 1) / 2.0))
+            then cast(frs as double) end) as median_resolution_minutes,
+        avg(case when period = 'prior' and resolution_rn in (floor((resolution_n + 1) / 2.0), ceil((resolution_n + 1) / 2.0))
+            then cast(frs as double) end) as prior_median_resolution_minutes
       from (
         select
-          first_reply_time_calendar_minutes,
-          first_resolution_calendar_minutes,
-          row_number() over (
-            partition by first_reply_time_calendar_minutes is null
-            order by first_reply_time_calendar_minutes) as reply_rn,
-          count(first_reply_time_calendar_minutes) over () as reply_n,
-          row_number() over (
-            partition by first_resolution_calendar_minutes is null
-            order by first_resolution_calendar_minutes) as resolution_rn,
-          count(first_resolution_calendar_minutes) over () as resolution_n
-        from {{ ref('zendesk__ticket_metrics') }}
-        where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
-        and {{ filter_date_range('created_at', date_range) }}
-          and {{ filter('priority', priority) }}
-          and {{ filter('created_channel', channel) }}
+          period, frt, frs,
+          row_number() over (partition by period, frt is null order by frt) as reply_rn,
+          count(frt) over (partition by period) as reply_n,
+          row_number() over (partition by period, frs is null order by frs) as resolution_rn,
+          count(frs) over (partition by period) as resolution_n
+        from (
+          select
+            case when cast(t.created_at as date) >= w_med.s then 'current' else 'prior' end as period,
+            t.first_reply_time_calendar_minutes as frt,
+            t.first_resolution_calendar_minutes as frs
+          from {{ ref('zendesk__ticket_metrics') }} t
+          cross join w_med
+          where t.status is distinct from 'deleted' and not coalesce(t._fivetran_deleted, false)
+            and cast(t.created_at as date) >= w_med.ps and cast(t.created_at as date) <= w_med.e
+            and {{ filter('t.priority', priority) }}
+            and {{ filter('t.created_channel', channel) }}
+            and {{ filter('t.group_name', group) }}
+        ) windowed
       ) ranked
+
+  # Tickets solved in the period (by solved date) against the prior period of the same length.
+  solved_period:
+    dialect: duckdb
+    sql: |
+      with b_sol as (
+        select cast('{{ date_range[0] }}' as date) as s, cast('{{ date_range[1] }}' as date) as e
+      ), w_sol as (
+        select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) as date) as ps from b_sol
+      )
+      select
+        sum(case when cast(t.last_solved_at as date) >= w_sol.s then 1 else 0 end) as tickets_solved,
+        (sum(case when cast(t.last_solved_at as date) >= w_sol.s then 1.0 else 0.0 end) - sum(case when cast(t.last_solved_at as date) < w_sol.s then 1.0 else 0.0 end))
+          / nullif(sum(case when cast(t.last_solved_at as date) < w_sol.s then 1.0 else 0.0 end), 0) as tickets_solved_delta
+      from {{ ref('zendesk__ticket_metrics') }} t
+      cross join w_sol
+      where t.status in ('solved', 'closed') and not coalesce(t._fivetran_deleted, false)
+        and cast(t.last_solved_at as date) >= w_sol.ps and cast(t.last_solved_at as date) <= w_sol.e
+        and {{ filter('t.priority', priority) }}
+        and {{ filter('t.created_channel', channel) }}
+        and {{ filter('t.group_name', group) }}
+
+  # Unsolved backlog at the end of the period against the day before the period started.
+  unsolved_snapshot:
+    dialect: duckdb
+    sql: |
+      with b_uns as (
+        select cast('{{ date_range[0] }}' as date) as s, cast('{{ date_range[1] }}' as date) as e
+      ), w_uns as (
+        select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) as date) as ps from b_uns
+      ), days as (
+        select
+          max(case when cast(k0.date_day as date) <= w_uns.e then k0.date_day end) as now_day,
+          max(case when cast(k0.date_day as date) < w_uns.s then k0.date_day end) as prior_day
+        from {{ ref('zendesk__ticket_backlog') }} k0
+        cross join w_uns
+      )
+      select
+        sum(case when k.date_day = days.now_day then 1 else 0 end) as tickets_unsolved,
+        (sum(case when k.date_day = days.now_day then 1.0 else 0.0 end) - sum(case when k.date_day = days.prior_day then 1.0 else 0.0 end))
+          / nullif(sum(case when k.date_day = days.prior_day then 1.0 else 0.0 end), 0) as tickets_unsolved_delta
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) k
+      left join {{ ref('zendesk__ticket_metrics') }} m
+        on m.ticket_id = k.ticket_id and m.source_relation = k.source_relation
+      cross join days
+      where k.date_day in (days.now_day, days.prior_day)
+        and {{ filter('k.priority', priority) }}
+        and {{ filter('k.created_channel', channel) }}
+        and {{ filter('m.group_name', group) }}
 
   kpis:
     dialect: duckdb
     sql: |
+      with b as (
+        select cast('{{ date_range[0] }}' as date) as s, cast('{{ date_range[1] }}' as date) as e
+      ), w as (
+        select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) as date) as ps from b
+      )
+      select *, coalesce(csat_rate < 0.9, false) as _csat_below_target
+      from (
       select
-        count(*) as tickets_created,
-        sum(case when status in ('solved', 'closed') then 1 else 0 end) as tickets_solved,
-        sum(case when status in ('new', 'open', 'pending', 'hold') then 1 else 0 end) as tickets_unsolved,
-        (sum(case when ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)) / nullif(sum(case when ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0) as csat_rate,
-        max(medians.median_first_reply_minutes) as median_first_reply_minutes,
-        max(medians.median_resolution_minutes) as median_resolution_minutes
-      from {{ ref('zendesk__ticket_metrics') }} t
+        sum(case when cur then 1 else 0 end) as tickets_created,
+        (sum(case when cur then 1.0 else 0.0 end) - sum(case when cur then 0.0 else 1.0 end))
+          / nullif(sum(case when cur then 0.0 else 1.0 end), 0) as tickets_created_delta,
+        max(solved_period.tickets_solved) as tickets_solved,
+        max(solved_period.tickets_solved_delta) as tickets_solved_delta,
+        max(unsolved_snapshot.tickets_unsolved) as tickets_unsolved,
+        max(unsolved_snapshot.tickets_unsolved_delta) as tickets_unsolved_delta,
+        sum(case when cur and ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+          / nullif(sum(case when cur and ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0) as csat_rate,
+        100 * (
+          sum(case when cur and ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+            / nullif(sum(case when cur and ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0)
+          - sum(case when not cur and ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+            / nullif(sum(case when not cur and ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0)
+        ) as csat_delta_pts,
+        max(medians.median_first_reply_minutes) * 60 as median_first_reply_seconds,
+        max(medians.median_first_reply_minutes) / nullif(max(medians.prior_median_first_reply_minutes), 0) - 1 as median_first_reply_delta,
+        max(medians.median_resolution_minutes) * 60 as median_resolution_seconds,
+        max(medians.median_resolution_minutes) / nullif(max(medians.prior_median_resolution_minutes), 0) - 1 as median_resolution_delta
+      from (
+        select t.*, cast(t.created_at as date) >= w.s as cur
+        from {{ ref('zendesk__ticket_metrics') }} t
+        cross join w
+        where t.status is distinct from 'deleted' and not coalesce(t._fivetran_deleted, false)
+          and cast(t.created_at as date) >= w.ps and cast(t.created_at as date) <= w.e
+          and {{ filter('t.priority', priority) }}
+          and {{ filter('t.created_channel', channel) }}
+          and {{ filter('t.group_name', group) }}
+      ) t
       cross join {{ queries.medians }}
-      where t.status is distinct from 'deleted' and not coalesce(t._fivetran_deleted, false)
-        and {{ filter_date_range('t.created_at', date_range) }}
-        and {{ filter('t.priority', priority) }}
-        and {{ filter('t.created_channel', channel) }}
+      cross join {{ queries.solved_period }}
+      cross join {{ queries.unsolved_snapshot }}
+      ) kpi_rows
 
   weekly_flow:
     dialect: duckdb
     sql: |
-      select date_trunc('week', created_at) as week, 'created' as series, count(*) as tickets
+      select date_trunc('week', created_at) as week, cast(extract(month from date_trunc('week', created_at)) as varchar) || '/' || cast(extract(day from date_trunc('week', created_at)) as varchar) as week_of, 'created' as series, count(*) as tickets
       from {{ ref('zendesk__ticket_metrics') }}
       where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and cast(created_at as date) < cast(date_trunc('week', current_date) as date)
         and {{ filter_date_range('created_at', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('created_channel', channel) }}
-      group by 1, 2
+        and {{ filter('group_name', group) }}
+      group by 1, 2, 3
       union all
-      select date_trunc('week', first_solved_at) as week, 'first solved' as series, count(*) as tickets
+      select date_trunc('week', first_solved_at) as week, cast(extract(month from date_trunc('week', first_solved_at)) as varchar) || '/' || cast(extract(day from date_trunc('week', first_solved_at)) as varchar) as week_of, 'first solved' as series, count(*) as tickets
       from {{ ref('zendesk__ticket_metrics') }}
       where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
         and first_solved_at is not null
+        and cast(first_solved_at as date) < cast(date_trunc('week', current_date) as date)
         and {{ filter_date_range('first_solved_at', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('created_channel', channel) }}
-      group by 1, 2
-      order by 1, 2
+        and {{ filter('group_name', group) }}
+      group by 1, 2, 3
+      order by 1, 3
 
   by_channel:
     dialect: duckdb
@@ -112,6 +244,7 @@ queries:
         and {{ filter_date_range('created_at', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('created_channel', channel) }}
+        and {{ filter('group_name', group) }}
       group by 1
       order by 2 desc
 
@@ -124,20 +257,100 @@ queries:
         and {{ filter_date_range('created_at', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('created_channel', channel) }}
+        and {{ filter('group_name', group) }}
       group by 1
       order by 2 desc
 
-  by_type:
+  reply_brackets:
     dialect: duckdb
     sql: |
-      select coalesce(type, 'untyped') as ticket_type, count(*) as tickets
+      select
+        case when first_reply_time_calendar_minutes < 60 then 'Under 1h'
+          when first_reply_time_calendar_minutes < 480 then '1-8h'
+          when first_reply_time_calendar_minutes < 1440 then '8-24h'
+          else 'Over 24h' end as reply_time,
+        case when first_reply_time_calendar_minutes < 60 then 1
+          when first_reply_time_calendar_minutes < 480 then 2
+          when first_reply_time_calendar_minutes < 1440 then 3
+          else 4 end as bracket_order,
+        count(*) * 1.0 / sum(count(*)) over () as share_of_tickets
       from {{ ref('zendesk__ticket_metrics') }}
-      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+      where first_reply_time_calendar_minutes is not null
+        and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
         and {{ filter_date_range('created_at', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('created_channel', channel) }}
-      group by 1
-      order by 2 desc
+        and {{ filter('group_name', group) }}
+      group by 1, 2
+      order by 2
+
+  resolution_brackets:
+    dialect: duckdb
+    sql: |
+      select
+        case when first_resolution_calendar_minutes < 60 then 'Under 1h'
+          when first_resolution_calendar_minutes < 480 then '1-8h'
+          when first_resolution_calendar_minutes < 1440 then '8-24h'
+          else 'Over 24h' end as resolution_time,
+        case when first_resolution_calendar_minutes < 60 then 1
+          when first_resolution_calendar_minutes < 480 then 2
+          when first_resolution_calendar_minutes < 1440 then 3
+          else 4 end as bracket_order,
+        count(*) * 1.0 / sum(count(*)) over () as share_of_tickets
+      from {{ ref('zendesk__ticket_metrics') }}
+      where first_resolution_calendar_minutes is not null
+        and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
+        and {{ filter('priority', priority) }}
+        and {{ filter('created_channel', channel) }}
+        and {{ filter('group_name', group) }}
+      group by 1, 2
+      order by 2
+
+  # Complete day-by-hour grid (zeros included) so one sort key orders both axes.
+  created_by_weekday_hour:
+    dialect: duckdb
+    sql: |
+      with days as (
+        select 1 as day_number union all select 2 union all select 3 union all select 4
+        union all select 5 union all select 6 union all select 7
+      ), hours as (
+        select u.n + 10 * t.n as hour_of_day
+        from (select 0 as n union all select 1 union all select 2 union all select 3 union all select 4
+          union all select 5 union all select 6 union all select 7 union all select 8 union all select 9) u
+        cross join (select 0 as n union all select 1 union all select 2) t
+        where u.n + 10 * t.n < 24
+      ), cells as (
+        select day_number, hour_of_day, count(*) as tickets
+        from (
+          select
+            mod(datediff('day', cast('1900-01-01' as date), cast(created_at as date)) + cast(floor((cast(extract(hour from created_at) as integer) + cast({{ utc_offset }} as integer)) / 24.0) as integer) + 7, 7) + 1 as day_number,
+            mod(cast(extract(hour from created_at) as integer) + cast({{ utc_offset }} as integer) + 48, 24) as hour_of_day
+          from {{ ref('zendesk__ticket_metrics') }}
+          where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+            and {{ filter_date_range('created_at', date_range) }}
+            and {{ filter('priority', priority) }}
+            and {{ filter('created_channel', channel) }}
+            and {{ filter('group_name', group) }}
+        ) t
+        group by 1, 2
+      )
+      select
+        days.day_number,
+        case days.day_number when 1 then 'Mon' when 2 then 'Tue' when 3 then 'Wed' when 4 then 'Thu' when 5 then 'Fri' when 6 then 'Sat' when 7 then 'Sun' end as weekday,
+        hours.hour_of_day,
+        case when '{{ hour_format }}' = 'AM/PM' then
+          case when hours.hour_of_day = 0 then 'Midnight'
+            when hours.hour_of_day = 12 then 'Noon'
+            when hours.hour_of_day < 12 then cast(hours.hour_of_day as varchar) || ' AM'
+            else cast(hours.hour_of_day - 12 as varchar) || ' PM' end
+          else cast(hours.hour_of_day as varchar) end as hour_label,
+        coalesce(cells.tickets, 0) as tickets,
+        days.day_number * 100 + hours.hour_of_day as sort_key
+      from days
+      cross join hours
+      left join cells on cells.day_number = days.day_number and cells.hour_of_day = hours.hour_of_day
+      order by 1, 3
 
 charts:
   created_kpi:
@@ -145,88 +358,198 @@ charts:
     query: kpis
     type: kpi
     value: tickets_created
+    support:
+      value: tickets_created_delta
+      label: vs prior period
+      good: up
     style:
       value:
         format: integer
+      support:
+        format: percent_delta
 
   solved_kpi:
-    label: Currently solved
+    label: Solved in period
     query: kpis
     type: kpi
     value: tickets_solved
+    support:
+      value: tickets_solved_delta
+      label: vs prior period
+      good: up
     style:
       value:
         format: integer
+      support:
+        format: percent_delta
 
   unsolved_kpi:
-    label: Still Unsolved
+    label: Unsolved now
     query: kpis
     type: kpi
     value: tickets_unsolved
+    support:
+      value: tickets_unsolved_delta
+      label: vs prior period
+      good: down
     style:
       value:
         format: integer
+      support:
+        format: percent_delta
 
   csat_kpi:
     label: CSAT
     query: kpis
     type: kpi
     value: csat_rate
+    support:
+      value: csat_delta_pts
+      label: vs prior period
+      good: up
     style:
       value:
         format: percent_whole
+      support:
+        format: percentage_points_delta
+      conditional:
+        _csat_below_target:
+          - eq: true
+            value:
+              font:
+                color: "#b4232f"
 
   first_reply_kpi:
-    label: Median first reply (min)
+    label: Median first reply
     query: kpis
     type: kpi
-    value: median_first_reply_minutes
+    value: median_first_reply_seconds
+    support:
+      value: median_first_reply_delta
+      label: vs prior period
+      good: down
     style:
       value:
-        format: number_full
+        format: duration
+      support:
+        format: percent_delta
 
   resolution_kpi:
-    label: Median resolution (min)
+    label: Median resolution
     query: kpis
     type: kpi
-    value: median_resolution_minutes
+    value: median_resolution_seconds
+    support:
+      value: median_resolution_delta
+      label: vs prior period
+      good: down
     style:
       value:
-        format: number_full
+        format: duration
+      support:
+        format: percent_delta
 
   flow_chart:
     title: Tickets Created and First Solved per Week
+    subtitle: Is intake outpacing output? By week start (month/day); current week excluded
     query: weekly_flow
-    type: scatter
-    x: week
+    type: line
+    warnings_ignore: [WARN-VALUE-LABELS-THINNED]
+    x: week_of
+    sort:
+      by: week
     y: tickets
     color: series
     height: 240
 
   channel_chart:
     title: By Channel
+    subtitle: Where does volume come from?
     query: by_channel
     type: bar
     x: channel
     y: tickets
+    style:
+      marks:
+        bar:
+          labels:
+            visible: true
+            format: integer
 
   priority_chart:
     title: By Priority
+    subtitle: How urgent is the mix?
     query: by_priority
     type: bar
     x: priority
     y: tickets
+    style:
+      marks:
+        bar:
+          labels:
+            visible: true
+            format: integer
 
-  type_chart:
-    title: By Type
-    query: by_type
+  reply_bracket_chart:
+    title: Tickets by First Reply Time
+    subtitle: How fast is the first reply?
+    query: reply_brackets
     type: bar
-    x: ticket_type
-    y: tickets
+    x: reply_time
+    y: share_of_tickets
+    sort:
+      by: bracket_order
+    y_label: Share of tickets
+    style:
+      orientation: vertical
+      axis_y:
+        labels:
+          format: percent_whole
+      marks:
+        bar:
+          labels:
+            visible: true
+            format: percent_whole
+
+  resolution_bracket_chart:
+    title: Tickets by First Resolution Time
+    subtitle: How long until the first resolution?
+    query: resolution_brackets
+    type: bar
+    x: resolution_time
+    y: share_of_tickets
+    sort:
+      by: bracket_order
+    y_label: Share of tickets
+    style:
+      orientation: vertical
+      axis_y:
+        labels:
+          format: percent_whole
+      marks:
+        bar:
+          labels:
+            visible: true
+            format: percent_whole
+
+  weekday_chart:
+    title: Tickets Created by Day and Hour
+    subtitle: Which days and hours need the most staff?
+    query: created_by_weekday_hour
+    type: heatmap
+    x: hour_label
+    y: weekday
+    color: tickets
+    sort:
+      by: sort_key
 
 rows:
   - text: |
-      **Overview** · [Backlog](./backlog) · [Agent performance](./agent-performance) · [SLA](./sla)
+      **Overview** · [Backlog](./backlog) · [Agent performance](./agent-performance) · [SLA](./sla) · [Satisfaction](./satisfaction)
   - cols: [created_kpi, solved_kpi, unsolved_kpi, csat_kpi, first_reply_kpi, resolution_kpi]
   - flow_chart
-  - cols: [channel_chart, priority_chart, type_chart]
+  - weekday_chart
+  - cols: [reply_bracket_chart, resolution_bracket_chart]
+  - cols: [channel_chart, priority_chart]
+  - text: |
+      Zendesk equivalents: [Tickets](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title4) · [Efficiency](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title7)

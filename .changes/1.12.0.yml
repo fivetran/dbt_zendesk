@@ -1,0 +1,15 @@
+version: 1.12.0
+pr_number: 272
+is_breaking: false
+new_features:
+- description: Adds five dbt Charts dashboards for Zendesk in `charts/`, built on the package's end models.
+  details:
+  - "Support Overview: ticket volume, backlog, CSAT, and reply and resolution times against the prior period."
+  - "Ticket Backlog: unsolved tickets by status, priority, and age, plus a work queue ordered by priority then age."
+  - "SLA Attainment: achieved versus breached SLA events by policy, day, and hour, plus recent breaches."
+  - "Agent Performance: workload, reply speed, resolution, CSAT, and one-touch rate by agent."
+  - "Customer Satisfaction: CSAT over time and by channel and group, plus the share of tickets rated."
+  - "See the dashboards in the [dbt Charts Zendesk sample](https://dbtcharts.com/quickstart/quickstart-templates/d/zendesk/)."
+  - "Setup steps are in the [README](https://github.com/fivetran/dbt_zendesk/blob/main/README.md#ai-agent-ready-visualizations-with-dbt-charts)."
+under_the_hood:
+- description: Adds an "AI Agent Ready Visualizations with dbt Charts" section to the README with setup steps for dbt Charts Platform and local use, and a note to keep the default `status` and `priority` fields in `ticket_field_history_columns`.

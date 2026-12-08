@@ -1,5 +1,6 @@
 title: Zendesk Ticket Backlog
 notes: |
+  Counts unsolved tickets. Age is days since created. The queue shows 10 tickets per page (up to 200), highest priority first, then oldest.
   The unsolved queue day by day from `zendesk__ticket_backlog`, and what is in
   it right now. The queue table takes subject, assignee, and age from
   `zendesk__ticket_metrics`, so it does not depend on which fields
@@ -8,10 +9,30 @@ notes: |
   overriding the variable, and rebuild with `dbt run --full-refresh` after
   changing tracked history fields so existing incremental tables gain the columns.
 
+links:
+  open: new_tab
+
+text: |
+  For a team lead or agent deciding what to open next.
+
+style:
+  variables:
+    position: top
+  charts:
+    category_colors:
+      priority:
+        values:
+          urgent: category.orange
+          high: category.gold
+          normal: category.blue
+          low: category.sky
+          none: category.gray
+
 variables:
   date_range:
     label: Backlog days
     input: daterange
+    default: last_90_days
 
   priority:
     input: multiselect
@@ -23,12 +44,45 @@ variables:
     options:
       static: [new, open, pending, hold]
 
+  channel:
+    input: multiselect
+    options:
+      query: channels
+
+  assignee:
+    input: multiselect
+    options:
+      query: assignees
+
+  zendesk_subdomain:
+    label: Zendesk account name (optional, links ticket numbers)
+    default: ""
+    notes: The first part of your Zendesk web address. For acme.zendesk.com, enter acme. Leave blank to show ticket numbers without links.
+
 queries:
+  channels:
+    dialect: duckdb
+    sql: |
+      select distinct created_channel as channel
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
+      where created_channel is not null
+        and date_day = (select max(date_day) from {{ ref('zendesk__ticket_backlog') }})
+      order by 1
+
+  assignees:
+    dialect: duckdb
+    sql: |
+      select distinct assignee_name
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
+      where assignee_name is not null
+        and date_day = (select max(date_day) from {{ ref('zendesk__ticket_backlog') }})
+      order by 1
+
   latest_day:
     dialect: duckdb
     sql: |
       select max(date_day) as date_day
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
 
   kpis:
     dialect: duckdb
@@ -39,19 +93,65 @@ queries:
         sum(case when status = 'open' then 1 else 0 end) as open_now,
         sum(case when status = 'pending' then 1 else 0 end) as pending_now,
         sum(case when status = 'hold' then 1 else 0 end) as hold_now
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
       where date_day = (select date_day from {{ queries.latest_day }})
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
+        and {{ filter('created_channel', channel) }}
+        and {{ filter('assignee_name', assignee) }}
+
+  queue_extras:
+    dialect: duckdb
+    sql: |
+      select
+        sum(case when coalesce(m.total_agent_replies, 0) = 0 then 1 else 0 end) as unreplied_now
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) b
+      left join {{ ref('zendesk__ticket_metrics') }} m
+        on m.ticket_id = b.ticket_id and m.source_relation = b.source_relation
+      where b.date_day = (select date_day from {{ queries.latest_day }})
+        and {{ filter('b.priority', priority) }}
+        and {{ filter('b.status', status) }}
+        and {{ filter('b.created_channel', channel) }}
+        and {{ filter('b.assignee_name', assignee) }}
+
+  age_buckets:
+    dialect: duckdb
+    sql: |
+      select age_bucket, bucket_order, count(*) as tickets
+      from (
+        select
+          case when date_diff('day', cast(m.created_at as date), current_date) < 1 then 'Under 1 day'
+            when date_diff('day', cast(m.created_at as date), current_date) < 3 then '1-3 days'
+            when date_diff('day', cast(m.created_at as date), current_date) < 7 then '3-7 days'
+            when date_diff('day', cast(m.created_at as date), current_date) < 30 then '7-30 days'
+            else 'Over 30 days' end as age_bucket,
+          case when date_diff('day', cast(m.created_at as date), current_date) < 1 then 1
+            when date_diff('day', cast(m.created_at as date), current_date) < 3 then 2
+            when date_diff('day', cast(m.created_at as date), current_date) < 7 then 3
+            when date_diff('day', cast(m.created_at as date), current_date) < 30 then 4
+            else 5 end as bucket_order
+        from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) b
+        left join {{ ref('zendesk__ticket_metrics') }} m
+          on m.ticket_id = b.ticket_id and m.source_relation = b.source_relation
+        where b.date_day = (select date_day from {{ queries.latest_day }})
+          and {{ filter('b.priority', priority) }}
+          and {{ filter('b.status', status) }}
+          and {{ filter('b.created_channel', channel) }}
+          and {{ filter('b.assignee_name', assignee) }}
+      ) aged
+      group by 1, 2
+      order by 2
 
   backlog_by_status:
     dialect: duckdb
     sql: |
       select date_day, status, count(*) as tickets
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
       where {{ filter_date_range('date_day', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
+        and {{ filter('created_channel', channel) }}
+        and {{ filter('assignee_name', assignee) }}
       group by 1, 2
       order by 1, 2
 
@@ -59,10 +159,12 @@ queries:
     dialect: duckdb
     sql: |
       select date_day, coalesce(priority, 'none') as priority, count(*) as tickets
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
       where {{ filter_date_range('date_day', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
+        and {{ filter('created_channel', channel) }}
+        and {{ filter('assignee_name', assignee) }}
       group by 1, 2
       order by 1, 2
 
@@ -76,17 +178,33 @@ queries:
         coalesce(b.priority, 'none') as priority,
         b.created_channel as channel,
         m.assignee_name,
-        date_diff('day', cast(m.created_at as date), current_date) as age_days
-      from {{ ref('zendesk__ticket_backlog') }} b
+        date_diff('day', cast(m.created_at as date), current_date) as age_days,
+        case when coalesce(m.total_agent_replies, 0) = 0 then 'No reply' else 'Replied' end as reply_state,
+        case when coalesce(cast({{ zendesk_subdomain }} as varchar), '') = '' then '' else 'https://' || cast({{ zendesk_subdomain }} as varchar) || '.zendesk.com/agent/tickets/' || cast(b.ticket_id as varchar) end as ticket_url
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) b
       left join {{ ref('zendesk__ticket_metrics') }} m
         on m.ticket_id = b.ticket_id and m.source_relation = b.source_relation
       where b.date_day = (select date_day from {{ queries.latest_day }})
         and {{ filter('b.priority', priority) }}
         and {{ filter('b.status', status) }}
-      order by age_days desc
+        and {{ filter('b.created_channel', channel) }}
+        and {{ filter('b.assignee_name', assignee) }}
+      order by
+        case coalesce(b.priority, 'none') when 'urgent' then 1 when 'high' then 2 when 'normal' then 3 when 'low' then 4 else 5 end,
+        age_days desc,
+        b.ticket_id
       limit 200
 
 charts:
+  unreplied_kpi:
+    label: Unreplied
+    query: queue_extras
+    type: kpi
+    value: unreplied_now
+    style:
+      value:
+        format: integer
+
   unsolved_kpi:
     label: Unsolved Now
     query: kpis
@@ -134,6 +252,7 @@ charts:
 
   status_chart:
     title: Unsolved Tickets by Status
+    subtitle: Is the backlog growing?
     query: backlog_by_status
     type: area
     x: date_day
@@ -141,10 +260,17 @@ charts:
     color: status
     style:
       stack: zero
+      key:
+        type: direct
+        direct:
+          position: end
+      axis_y:
+        position: left
     height: 240
 
   priority_chart:
     title: Unsolved Tickets by Priority
+    subtitle: Is urgent work piling up?
     query: backlog_by_priority
     type: area
     x: date_day
@@ -152,25 +278,68 @@ charts:
     color: priority
     style:
       stack: zero
+      key:
+        type: direct
+        direct:
+          position: end
+      axis_y:
+        position: left
     height: 240
 
+  age_chart:
+    title: Unsolved Tickets by Age
+    subtitle: What is going stale?
+    query: age_buckets
+    type: bar
+    x: age_bucket
+    y: tickets
+    height: 270
+    sort:
+      by: bucket_order
+    style:
+      marks:
+        bar:
+          labels:
+            visible: true
+            format: integer
+
   queue_table:
-    title: Current Queue, Oldest First
+    title: Current Queue, Priority Then Age
+    subtitle: Which ticket next? Urgent first, then oldest; red is over 30 days
     query: current_queue
     type: table
     style:
+      pagination:
+        page_rows: 10
+        mode: pages
       columns:
         ticket_id:
           label: Ticket
           format: id
+          link: "{{ ticket_url }}"
+        ticket_url:
+          visible: false
         age_days:
           label: Age (days)
           format: integer
           align: right
+          conditional:
+            - gt: 30
+              tone: negative
+              glyph: "●"
+        reply_state:
+          label: Reply
+          conditional:
+            - eq: No reply
+              tone: warning
+              glyph: "●"
 
 rows:
   - text: |
-      [Overview](./overview) · **Backlog** · [Agent performance](./agent-performance) · [SLA](./sla)
-  - cols: [unsolved_kpi, new_kpi, open_kpi, pending_kpi, hold_kpi]
+      [Overview](./overview) · **Backlog** · [Agent performance](./agent-performance) · [SLA](./sla) · [Satisfaction](./satisfaction)
+  - cols: [unsolved_kpi, unreplied_kpi, new_kpi, open_kpi, pending_kpi, hold_kpi]
   - cols: [status_chart, priority_chart]
+  - age_chart
   - queue_table
+  - text: |
+      Zendesk equivalents: [Unsolved tickets](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title16) · [Backlog](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title19)
