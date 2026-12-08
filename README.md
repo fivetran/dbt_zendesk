@@ -47,7 +47,7 @@ By default, this package materializes the following final tables:
 
 ## Dashboards with dbt Charts
 
-This package includes Zendesk dashboards for [dbt Charts](https://dbtcharts.com). They read the models this package builds in your warehouse.
+This package includes Zendesk dashboards for [dbt Charts](https://dbtcharts.com). They read the models this package builds in your warehouse. You can also ask questions about your data with the [AI Wizard](https://docs.dbtcharts.com/platform/ai-wizard/) or the [MCP connector](https://docs.dbtcharts.com/platform/claude-chatgpt-connector/).
 
 Here's an example of the Zendesk Support Overview:
 
@@ -71,7 +71,7 @@ The Ticket Backlog dashboard uses ticket field history. Keep the default `status
 1. Add this package to your `packages.yml` and run it in your warehouse.
 2. Connect your dbt repository to [dbt Charts](https://dbtcharts.com).
 3. Connect your warehouse. Set the default source to your dbt target's database and base schema, without the suffix dbt adds for this package. See the [connection guide](https://docs.dbtcharts.com/platform/connections/).
-4. dbt Charts adds the Zendesk dashboards to your project's `charts/zendesk/` folder the first time it syncs.
+4. The Zendesk dashboards appear in your project under `zendesk/`.
 5. Open the dashboards. Use the [AI Wizard](https://docs.dbtcharts.com/platform/ai-wizard/) to ask questions or change them.
 
 ### Option 2: Run locally
