@@ -1,5 +1,7 @@
 title: Zendesk Customer Satisfaction
 notes: |
+  Arrows compare with the previous period of the same length; CSAT turns red below 90%.
+  Counts rated tickets (good or bad) by created date; Zendesk's own dashboard uses solved date.
   CSAT for tickets created in the selected period, from the
   `zendesk__ticket_metrics` model. "Rated" means the customer answered good or bad;
   `ticket_satisfaction_score` is null for every other ticket, so unsurveyed tickets
@@ -7,10 +9,15 @@ notes: |
   Rated share is rated tickets divided by all tickets. Months, channels and groups with fewer rated
   tickets than the minimum are left out. The default window is the last 365 days.
 
-text: |
-  Who it's for: a customer experience owner. Act on it by finding the channel or team below overall CSAT and reviewing their low ratings.
+links:
+  open: new_tab
 
-  Counts rated tickets (good or bad) by created date; Zendesk's own dashboard uses solved date. The arrow compares with the previous period of the same length; CSAT turns red below your target.
+text: |
+  For a customer experience owner finding where CSAT falls short.
+
+style:
+  variables:
+    position: top
 
 variables:
   date_range:
@@ -33,18 +40,10 @@ variables:
     options:
       static: [urgent, high, normal, low]
 
-  csat_target:
-    label: Red CSAT below (%)
-    data_type: number
-    min: 50
-    max: 100
-    step: 1
-    default: 90
-
   min_rated:
     label: Minimum rated tickets
     data_type: number
-    min: 1
+    min: 0
     max: 50
     step: 1
     default: 5
@@ -76,7 +75,7 @@ queries:
       ), w as (
         select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) * interval 1 day as date) as ps from b
       )
-      select *, coalesce(csat_rate < {{ csat_target }} / 100.0, false) as _csat_below_target
+      select *, coalesce(csat_rate < 0.9, false) as _csat_below_target
       from (
       select
         sum(case when cur and ticket_satisfaction_score = 'good' then 1 else 0 end) as good_tickets,
@@ -291,4 +290,4 @@ rows:
   - month_chart
   - cols: [channel_chart, group_chart]
   - text: |
-      Zendesk Support dashboard equivalents: [Satisfaction tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title21)
+      Zendesk equivalents: [Satisfaction](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title21)
