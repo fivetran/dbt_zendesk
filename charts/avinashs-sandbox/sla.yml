@@ -181,6 +181,7 @@ queries:
         group by 1, 2
       )
       select a.week,
+        cast(extract(month from a.week) as varchar) || '/' || cast(extract(day from a.week) as varchar) as week_of,
         case a.metric
           when 'first_reply_time' then 'First reply'
           when 'next_reply_time' then 'Next reply'
@@ -193,8 +194,8 @@ queries:
         on b.metric = a.metric
         and b.week <= a.week
         and b.week > a.week - interval 28 day
-      group by 1, 2
-      order by 1, 2
+      group by 1, 2, 3
+      order by 1, 3
 
   recent_breaches:
     dialect: duckdb
@@ -308,10 +309,12 @@ charts:
 
   weekly_chart:
     title: SLA Attainment per Week
-    subtitle: Is it getting worse? 4-week average, by metric
+    subtitle: Is it getting worse? 4-week average by week start (month/day)
     query: attainment_smooth
     type: line
-    x: week
+    x: week_of
+    sort:
+      by: week
     y: smooth_rate
     color: metric
     height: 260
