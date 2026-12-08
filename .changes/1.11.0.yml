@@ -1,12 +1,18 @@
 version: 1.11.0
-pr_number: 272
-is_breaking: false
+pr_number: 300
 new_features:
-- description: Adds dbt Charts boards for Zendesk overview, ticket backlog, agent
-    performance, and SLA reporting.
-  details:
-  - Boards retain portable dbt model references and include navigation that works
-    within an installed package or a connected repository.
-  - Setup documentation distinguishes local profile discovery from Cloud warehouse
-    and default-source configuration.
-date: '2026-11-11'
+- title: Breaking change
+  description: Raises the minimum dbt version to 1.10.0.
+- description: Adds `dbt_utils.unique_combination_of_columns` tests to staging and
+    end models. If a test fails, please [open an issue](https://github.com/fivetran/dbt_zendesk/issues/new/choose).
+bug_fixes:
+- description: Fixes date/timestamp type mismatches in `int_zendesk__field_calendar_spine`
+    and `int_zendesk__timezone_daylight` that dbt Fusion's `--static-analysis strict`
+    flags. Results are unchanged.
+- description: Fixes the `tags` field in `stg_zendesk__user_tag` and `stg_zendesk__organization_tag`
+    on Redshift, which returned the literal string `tag` for every record instead
+    of the tag value. This also corrects the `requester_tag`, `submitter_tag`, `assignee_tag`,
+    and `requester_organization_tags` fields in `zendesk__ticket_enriched`.
+under_the_hood:
+- description: Updates yml column documentation to match model output.
+date: '2026-11-18'
