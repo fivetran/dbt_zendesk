@@ -11,9 +11,11 @@ links:
   open: new_tab
 
 text: |
-  For a team lead coaching agents: see who carries the load, who is slow to reply, and who has low CSAT.
+  For a team lead coaching agents.
 
 style:
+  variables:
+    position: top
   formats:
     one_decimal: ',.1f'
 
