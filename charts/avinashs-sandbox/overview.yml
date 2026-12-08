@@ -1,5 +1,6 @@
 title: Zendesk Support Overview
 notes: |
+  Arrows compare with the previous period of the same length; CSAT turns red below 90%.
   Counts tickets by created date, except Solved (by solved date) and Unsolved now (all open tickets at the end of the period). Times are calendar time; the heatmap uses UTC plus the offset you set.
   Ticket volume, backlog, first-reply and resolution medians, CSAT, and the
   intake mix by channel and priority. Every number comes from the
@@ -13,7 +14,7 @@ links:
   open: new_tab
 
 text: |
-  For a support lead checking team health each day: add staff, escalate, or open the Backlog or SLA board. Arrows compare with the previous period of the same length; CSAT turns red below 90%.
+  For a support lead checking team health each day.
 
 variables:
   date_range:
