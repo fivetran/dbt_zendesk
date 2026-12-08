@@ -1,5 +1,6 @@
 title: Zendesk Ticket Backlog
 notes: |
+  Counts unsolved tickets. Age is days since created. The queue shows 10 tickets per page (up to 200), highest priority first, then oldest.
   The unsolved queue day by day from `zendesk__ticket_backlog`, and what is in
   it right now. The queue table takes subject, assignee, and age from
   `zendesk__ticket_metrics`, so it does not depend on which fields
@@ -9,9 +10,7 @@ notes: |
   changing tracked history fields so existing incremental tables gain the columns.
 
 text: |
-  Who it's for: a team lead or agent deciding what to open next. Work the queue from the top (highest priority, then oldest) and watch whether the backlog grows.
-
-  Counts unsolved tickets. Age is days since created.
+  For a team lead or agent deciding what to open next: work the queue from the top and watch whether the backlog grows.
 
 style:
   charts:
@@ -51,9 +50,9 @@ variables:
       query: assignees
 
   zendesk_subdomain:
-    label: Zendesk subdomain (for ticket links)
+    label: Zendesk account name (optional, links ticket numbers)
     default: ""
-    notes: Your Zendesk account name, for example acme for acme.zendesk.com. Leave blank to show ticket numbers without links.
+    notes: The first part of your Zendesk web address. For acme.zendesk.com, enter acme. Leave blank to show ticket numbers without links.
 
 queries:
   channels:
@@ -305,6 +304,9 @@ charts:
     query: current_queue
     type: table
     style:
+      pagination:
+        page_rows: 10
+        mode: pages
       columns:
         ticket_id:
           label: Ticket
