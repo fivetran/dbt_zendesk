@@ -211,7 +211,7 @@ queries:
   weekly_flow:
     dialect: duckdb
     sql: |
-      select date_trunc('week', created_at) as week, 'created' as series, count(*) as tickets
+      select date_trunc('week', created_at) as week, cast(extract(month from date_trunc('week', created_at)) as varchar) || '/' || cast(extract(day from date_trunc('week', created_at)) as varchar) as week_of, 'created' as series, count(*) as tickets
       from {{ ref('zendesk__ticket_metrics') }}
       where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
         and cast(created_at as date) < cast(date_trunc('week', current_date) as date)
@@ -219,9 +219,9 @@ queries:
         and {{ filter('priority', priority) }}
         and {{ filter('created_channel', channel) }}
         and {{ filter('group_name', group) }}
-      group by 1, 2
+      group by 1, 2, 3
       union all
-      select date_trunc('week', first_solved_at) as week, 'first solved' as series, count(*) as tickets
+      select date_trunc('week', first_solved_at) as week, cast(extract(month from date_trunc('week', first_solved_at)) as varchar) || '/' || cast(extract(day from date_trunc('week', first_solved_at)) as varchar) as week_of, 'first solved' as series, count(*) as tickets
       from {{ ref('zendesk__ticket_metrics') }}
       where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
         and first_solved_at is not null
@@ -230,8 +230,8 @@ queries:
         and {{ filter('priority', priority) }}
         and {{ filter('created_channel', channel) }}
         and {{ filter('group_name', group) }}
-      group by 1, 2
-      order by 1, 2
+      group by 1, 2, 3
+      order by 1, 3
 
   by_channel:
     dialect: duckdb
@@ -449,11 +449,13 @@ charts:
 
   flow_chart:
     title: Tickets Created and First Solved per Week
-    subtitle: Is intake outpacing output? Current week excluded
+    subtitle: Is intake outpacing output? By week start (month/day); current week excluded
     query: weekly_flow
     type: line
     warnings_ignore: [WARN-VALUE-LABELS-THINNED]
-    x: week
+    x: week_of
+    sort:
+      by: week
     y: tickets
     color: series
     height: 240
