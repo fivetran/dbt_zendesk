@@ -154,6 +154,47 @@ queries:
 
   # The table keeps only agents with enough rated tickets unless the reader asks for everyone.
   # The workload and comments charts keep reading every agent.
+  agent_kpis:
+    dialect: duckdb
+    sql: |
+      with b as (
+        select cast('{{ date_range[0] }}' as date) as s, cast('{{ date_range[1] }}' as date) as e
+      ), w as (
+        select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) * interval 1 day as date) as ps from b
+      ), t as (
+        select t.*, cast(t.created_at as date) >= w.s as cur
+        from {{ ref('zendesk__ticket_metrics') }} t
+        cross join w
+        where t.status is distinct from 'deleted' and not coalesce(t._fivetran_deleted, false)
+          and t.assignee_name is not null
+          and cast(t.created_at as date) >= w.ps and cast(t.created_at as date) <= w.e
+          and {{ filter('t.assignee_name', assignee) }}
+          and {{ filter('t.group_name', group) }}
+          and {{ filter('t.created_channel', channel) }}
+      ), m as (
+        select
+          sum(case when cur then 1 else 0 end) as tickets,
+          sum(case when not cur then 1 else 0 end) as p_tickets,
+          sum(case when cur and status in ('solved', 'closed') then 1 else 0 end) as solved,
+          sum(case when not cur and status in ('solved', 'closed') then 1 else 0 end) as p_solved,
+          sum(case when cur and is_one_touch_resolution then 1.0 else 0.0 end)
+            / nullif(sum(case when cur and status in ('solved', 'closed') then 1 else 0 end), 0) as one_touch,
+          sum(case when not cur and is_one_touch_resolution then 1.0 else 0.0 end)
+            / nullif(sum(case when not cur and status in ('solved', 'closed') then 1 else 0 end), 0) as p_one_touch,
+          sum(case when cur then count_public_agent_comments else 0 end) as public_comments,
+          sum(case when not cur then count_public_agent_comments else 0 end) as p_public,
+          sum(case when cur then count_internal_comments else 0 end) as internal_comments,
+          sum(case when not cur then count_internal_comments else 0 end) as p_internal
+        from t
+      )
+      select tickets, solved, one_touch, public_comments, internal_comments,
+        (tickets - p_tickets) / nullif(p_tickets, 0) as tickets_delta,
+        (solved - p_solved) / nullif(p_solved, 0) as solved_delta,
+        100 * (one_touch - p_one_touch) as one_touch_delta_pts,
+        (public_comments - p_public) / nullif(p_public, 0) as public_delta,
+        (internal_comments - p_internal) / nullif(p_internal, 0) as internal_delta
+      from m
+
   agent_table:
     dialect: duckdb
     sql: |
@@ -198,6 +239,81 @@ queries:
       order by total_comments desc, assignee_name, comment_type
 
 charts:
+  tickets_kpi:
+    label: Tickets
+    query: agent_kpis
+    type: kpi
+    value: tickets
+    support:
+      value: tickets_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
+  solved_kpi:
+    label: Solved
+    query: agent_kpis
+    type: kpi
+    value: solved
+    support:
+      value: solved_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
+  one_touch_kpi:
+    label: One-touch solved
+    query: agent_kpis
+    type: kpi
+    value: one_touch
+    support:
+      value: one_touch_delta_pts
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: percent_whole
+      support:
+        format: percentage_points_delta
+
+  public_kpi:
+    label: Public comments
+    query: agent_kpis
+    type: kpi
+    value: public_comments
+    support:
+      value: public_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
+  internal_kpi:
+    label: Internal comments
+    query: agent_kpis
+    type: kpi
+    value: internal_comments
+    support:
+      value: internal_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
   summary_table:
     title: Agent Summary
     subtitle: Who needs support or recognition? Agents with enough ratings; red CSAT is below your target
@@ -274,6 +390,7 @@ charts:
 rows:
   - text: |
       [Overview](./overview) · [Backlog](./backlog) · **Agent performance** · [SLA](./sla) · [Satisfaction](./satisfaction)
+  - cols: [tickets_kpi, solved_kpi, one_touch_kpi, public_kpi, internal_kpi]
   - summary_table
   - cols: [workload_chart, comments_chart]
   - text: |
