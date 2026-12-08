@@ -9,6 +9,9 @@ notes: |
   overriding the variable, and rebuild with `dbt run --full-refresh` after
   changing tracked history fields so existing incremental tables gain the columns.
 
+links:
+  open: new_tab
+
 text: |
   For a team lead or agent deciding what to open next: work the queue from the top and watch whether the backlog grows.
 
