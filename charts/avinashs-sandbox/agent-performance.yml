@@ -16,37 +16,15 @@ style:
     one_decimal: ',.1f'
 
 variables:
-  group:
-    input: multiselect
-    options:
-      query: groups
-
   date_range:
     label: Created between
     input: daterange
     default: last_90_days
 
-  csat_target:
-    label: Red CSAT below (%)
-    data_type: number
-    min: 50
-    max: 100
-    step: 1
-    default: 90
-
-  agents_shown:
-    label: Show agents
+  group:
+    input: multiselect
     options:
-      static: [With enough ratings, All agents]
-    default: With enough ratings
-
-  min_rated:
-    label: Minimum rated tickets
-    data_type: number
-    min: 1
-    max: 50
-    step: 1
-    default: 5
+      query: groups
 
   channel:
     input: multiselect
@@ -57,6 +35,28 @@ variables:
     input: multiselect
     options:
       query: assignees
+
+  agents_shown:
+    label: "Table: show agents"
+    options:
+      static: [With enough ratings, All agents]
+    default: With enough ratings
+
+  min_rated:
+    label: "Table: minimum rated tickets"
+    data_type: number
+    min: 1
+    max: 50
+    step: 1
+    default: 5
+
+  csat_target:
+    label: "Table: red CSAT below (%)"
+    data_type: number
+    min: 50
+    max: 100
+    step: 1
+    default: 90
 
 queries:
   groups:
@@ -173,28 +173,30 @@ queries:
   agent_comments:
     dialect: duckdb
     sql: |
-      select assignee_name, 'Public' as comment_type, sum(count_public_agent_comments) as comments
-      from {{ ref('zendesk__ticket_metrics') }}
-      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
-        and assignee_name is not null
-        and {{ filter_date_range('created_at', date_range) }}
-        and {{ filter('assignee_name', assignee) }}
-        and {{ filter('group_name', group) }}
-        and {{ filter('created_channel', channel) }}
-        and assignee_name in (select assignee_name from {{ queries.top_agents }})
-      group by 1
+      with c as (
+        select assignee_name,
+          sum(count_public_agent_comments) as public_comments,
+          sum(count_internal_comments) as internal_comments
+        from {{ ref('zendesk__ticket_metrics') }}
+        where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+          and assignee_name is not null
+          and {{ filter_date_range('created_at', date_range) }}
+          and {{ filter('assignee_name', assignee) }}
+          and {{ filter('group_name', group) }}
+          and {{ filter('created_channel', channel) }}
+        group by 1
+      ),
+      top as (
+        select assignee_name, public_comments + internal_comments as total_comments
+        from c order by total_comments desc, assignee_name limit 15
+      )
+      select c.assignee_name, 'Public' as comment_type, c.public_comments as comments, t.total_comments
+      from c join top t using (assignee_name)
       union all
-      select assignee_name, 'Internal', sum(count_internal_comments)
-      from {{ ref('zendesk__ticket_metrics') }}
-      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
-        and assignee_name is not null
-        and {{ filter_date_range('created_at', date_range) }}
-        and {{ filter('assignee_name', assignee) }}
-        and {{ filter('group_name', group) }}
-        and {{ filter('created_channel', channel) }}
-        and assignee_name in (select assignee_name from {{ queries.top_agents }})
-      group by 1
-      order by 1, 2
+      select c.assignee_name, 'Internal', c.internal_comments, t.total_comments
+      from c join top t using (assignee_name)
+      order by total_comments desc, assignee_name, comment_type
+
 charts:
   summary_table:
     title: Agent Summary
@@ -202,6 +204,9 @@ charts:
     query: agent_table
     type: table
     style:
+      pagination:
+        page_rows: 10
+        mode: pages
       columns:
         assignee_name:
           label: Agent
@@ -260,6 +265,9 @@ charts:
     x: assignee_name
     y: comments
     color: comment_type
+    sort:
+      by: total_comments
+      order: desc
     style:
       stack: zero
 
@@ -269,4 +277,4 @@ rows:
   - summary_table
   - cols: [workload_chart, comments_chart]
   - text: |
-      Zendesk Support dashboard equivalents: [Assignee activity tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title10) · [Agent updates tab](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title13)
+      Zendesk equivalents: [Assignee activity](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title10) · [Agent updates](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title13)
