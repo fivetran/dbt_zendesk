@@ -1,4 +1,4 @@
-# dbt_zendesk v1.11.0-a1
+# dbt_zendesk v1.12.0-a1
 
 [PR #294](https://github.com/fivetran/dbt_zendesk/pull/294) includes the following updates:
 
@@ -11,6 +11,34 @@
 
 ## Under the Hood
 - Adds `periodic_update_time` seed data for calendar and business hour targets, and includes the metric in the `sla_count_match` integrity test.
+
+# dbt_zendesk v1.11.1
+
+[PR #305](https://github.com/fivetran/dbt_zendesk/pull/305) includes the following updates:
+
+## Bug Fix
+- **Data output change**: Fixes `unreplied_ticket_count` and `unreplied_unsolved_ticket_count` in `zendesk__ticket_summary`, which counted tickets where `total_agent_replies < 0` and returned 0 for every account.
+  - Both counts now use `total_agent_replies = 0`. `total_agent_replies` is coalesced to 0 upstream, so the previous condition could never be met.
+  - These two fields return real counts after you upgrade, where they previously returned 0 for every record. Expect a large jump in both values.
+- **Data output change**: Fixes non-deterministic `first_reply_time_calendar_minutes` and `first_reply_time_business_minutes` in `zendesk__ticket_metrics` for agent-created tickets whose first public comment shares a created timestamp with an internal comment. The tied internal comment no longer counts as preceding the first public comment, so first reply time runs to the agent's next public reply instead of depending on warehouse row order. Values may change for affected tickets.
+
+## Contributors
+- [@porkedchop](https://github.com/porkedchop) ([PR #285](https://github.com/fivetran/dbt_zendesk/pull/285)) — Bishop Kammeraad: Reported and fixed the unreplied ticket counts.
+
+# dbt_zendesk v1.11.0
+
+[PR #300](https://github.com/fivetran/dbt_zendesk/pull/300) includes the following updates:
+
+## Feature Update
+- **Breaking change**: Raises the minimum dbt version to 1.10.0.
+- Adds `dbt_utils.unique_combination_of_columns` tests to staging and end models. If a test fails, please [open an issue](https://github.com/fivetran/dbt_zendesk/issues/new/choose).
+
+## Bug Fix
+- Fixes date/timestamp type mismatches in `int_zendesk__field_calendar_spine` and `int_zendesk__timezone_daylight` that dbt Fusion's `--static-analysis strict` flags. Results are unchanged.
+- Fixes the `tags` field in `stg_zendesk__user_tag` and `stg_zendesk__organization_tag` on Redshift, which returned the literal string `tag` for every record instead of the tag value. This also corrects the `requester_tag`, `submitter_tag`, `assignee_tag`, and `requester_organization_tags` fields in `zendesk__ticket_enriched`.
+
+## Under the Hood
+- Updates yml column documentation to match model output.
 
 # dbt_zendesk v1.10.0
 
