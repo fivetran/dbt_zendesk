@@ -4,12 +4,12 @@
 This dbt package transforms data from Fivetran's Zendesk connector into analytics-ready tables.
 
 <p align="center">
-<a href="#dashboards-with-dbt-charts">
+<a href="https://github.com/fivetran/dbt_zendesk#dashboards-with-dbt-charts">
     <img src="https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/dbt_charts/overview.png" alt="Zendesk Support Overview dashboard rendered by dbt Charts" width="75%">
 </a>
 </p>
 
-<p align="center"><em>The Zendesk Support Overview dashboard, one of the dbt Charts dashboards included in this package. <a href="#dashboards-with-dbt-charts">Set up the dashboards</a>.</em></p>
+<p align="center"><em>The Zendesk Support Overview dashboard, one of the dbt Charts dashboards included in this package. <a href="https://github.com/fivetran/dbt_zendesk#dashboards-with-dbt-charts">Learn how to set up the dashboards</a>.</em></p>
 
 ## Resources
 
