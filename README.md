@@ -3,6 +3,14 @@
 
 This dbt package transforms data from Fivetran's Zendesk connector into analytics-ready tables.
 
+<p align="center">
+<a href="#dashboards-with-dbt-charts">
+    <img src="https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/dbt_charts/overview.png" alt="Zendesk Support Overview dashboard rendered by dbt Charts" width="75%">
+</a>
+</p>
+
+<p align="center"><em>The Zendesk Support Overview dashboard, one of the dbt Charts dashboards included in this package. <a href="#dashboards-with-dbt-charts">Set up the dashboards</a>.</em></p>
+
 ## Resources
 
 - Number of materialized models¹: 82
@@ -48,14 +56,6 @@ By default, this package materializes the following final tables:
 ## Dashboards with dbt Charts
 
 This package includes Zendesk dashboards for [dbt Charts](https://dbtcharts.com). They read the models this package builds in your warehouse. You can also ask questions about your data with the [AI Wizard](https://docs.dbtcharts.com/platform/ai-wizard/) or the [MCP connector](https://docs.dbtcharts.com/platform/claude-chatgpt-connector/).
-
-Here's an example of the Zendesk Support Overview:
-
-<p align="center">
-<a href="https://github.com/fivetran/dbt_zendesk/blob/main/charts/overview.yml">
-    <img src="https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/dbt_charts/overview.png" alt="Zendesk Support Overview board rendered by dbt Charts" width="75%">
-</a>
-</p>
 
 | Dashboard | Who it's for and what it answers |
 |---|---|
