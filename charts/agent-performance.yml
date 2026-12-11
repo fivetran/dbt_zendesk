@@ -1,0 +1,395 @@
+title: Zendesk Agent Performance
+notes: |
+  Per-assignee workload, responsiveness, resolution, and CSAT from
+  `zendesk__ticket_metrics`. Medians are exact and computed in plain SQL,
+  so they match on every warehouse. Deleted tickets are excluded.
+  Credit follows the current assignee; unassigned tickets are omitted.
+  Zero-minute resolutions remain valid observations in the medians.
+  The table lists agents with at least the minimum rated tickets (set 0 for everyone; CSAT shows a dash below the minimum). The charts always show every agent.
+
+links:
+  open: new_tab
+
+text: |
+  For a team lead coaching agents.
+
+style:
+  variables:
+    position: top
+  formats:
+    one_decimal: ',.1f'
+
+variables:
+  date_range:
+    label: Created between
+    input: daterange
+    default: last_90_days
+
+  group:
+    input: multiselect
+    options:
+      query: groups
+
+  channel:
+    input: multiselect
+    options:
+      query: channels
+
+  assignee:
+    input: multiselect
+    options:
+      query: assignees
+
+  min_rated:
+    label: Minimum rated tickets (table)
+    data_type: number
+    min: 0
+    max: 50
+    step: 1
+    default: 5
+
+  csat_target:
+    label: Red CSAT below (%)
+    data_type: number
+    min: 50
+    max: 100
+    step: 1
+    default: 90
+
+queries:
+  groups:
+    dialect: duckdb
+    sql: |
+      select distinct group_name
+      from {{ ref('zendesk__ticket_metrics') }}
+      where group_name is not null and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
+      order by 1
+
+  channels:
+    dialect: duckdb
+    sql: |
+      select distinct created_channel as channel
+      from {{ ref('zendesk__ticket_metrics') }}
+      where created_channel is not null and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
+      order by 1
+
+  assignees:
+    dialect: duckdb
+    sql: |
+      select distinct assignee_name
+      from {{ ref('zendesk__ticket_metrics') }}
+      where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+          and assignee_name is not null
+          and {{ filter_date_range('created_at', date_range) }}
+          and {{ filter('group_name', group) }}
+          and {{ filter('created_channel', channel) }}
+      order by 1
+
+  # Exact medians: rank each value, then average the one or two middle rows.
+  # Partitioning by `<col> is null` keeps nulls out of the 1..n ranking.
+  agent_medians:
+    dialect: duckdb
+    sql: |
+      select
+        assignee_name,
+        avg(case when reply_rn in (floor((reply_n + 1) / 2.0), ceil((reply_n + 1) / 2.0))
+            then cast(first_reply_time_calendar_minutes as double) end) as median_first_reply_minutes,
+        avg(case when resolution_rn in (floor((resolution_n + 1) / 2.0), ceil((resolution_n + 1) / 2.0))
+            then cast(first_resolution_calendar_minutes as double) end) as median_resolution_minutes
+      from (
+        select
+          assignee_name,
+          first_reply_time_calendar_minutes,
+          first_resolution_calendar_minutes,
+          row_number() over (
+            partition by assignee_name, first_reply_time_calendar_minutes is null
+            order by first_reply_time_calendar_minutes) as reply_rn,
+          count(first_reply_time_calendar_minutes) over (partition by assignee_name) as reply_n,
+          row_number() over (
+            partition by assignee_name, first_resolution_calendar_minutes is null
+            order by first_resolution_calendar_minutes) as resolution_rn,
+          count(first_resolution_calendar_minutes) over (partition by assignee_name) as resolution_n
+        from {{ ref('zendesk__ticket_metrics') }}
+        where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+          and assignee_name is not null
+          and {{ filter_date_range('created_at', date_range) }}
+          and {{ filter('assignee_name', assignee) }}
+          and {{ filter('group_name', group) }}
+          and {{ filter('created_channel', channel) }}
+      ) ranked
+      group by assignee_name
+
+  agent_summary:
+    dialect: duckdb
+    sql: |
+      select *, coalesce(csat_rate < {{ csat_target }} / 100.0, false) as _csat_below_target
+      from (
+      select
+        t.assignee_name,
+        count(*) as tickets,
+        sum(case when t.status in ('solved', 'closed') then 1 else 0 end) as solved,
+        max(agent_medians.median_first_reply_minutes) * 60 as median_first_reply_seconds,
+        max(agent_medians.median_resolution_minutes) * 60 as median_resolution_seconds,
+        sum(case when t.ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end) as rated_tickets,
+        case when sum(case when t.ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end) >= {{ min_rated }}
+          then (sum(case when t.ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)) / nullif(sum(case when t.ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0)
+        end as csat_rate,
+        (sum(case when t.is_one_touch_resolution then 1.0 else 0.0 end)) / nullif(sum(case when t.status in ('solved', 'closed') then 1 else 0 end), 0) as one_touch_rate,
+        avg(cast(t.count_ticket_handoffs as double)) as avg_handoffs
+      from {{ ref('zendesk__ticket_metrics') }} t
+      left join {{ queries.agent_medians }} on agent_medians.assignee_name = t.assignee_name
+      where t.status is distinct from 'deleted' and not coalesce(t._fivetran_deleted, false)
+        and t.assignee_name is not null
+        and {{ filter_date_range('t.created_at', date_range) }}
+        and {{ filter('t.assignee_name', assignee) }}
+        and {{ filter('t.group_name', group) }}
+        and {{ filter('t.created_channel', channel) }}
+      group by 1
+      ) agents
+      order by tickets desc, assignee_name
+
+  # The table keeps only agents with at least the minimum rated tickets (0 shows everyone).
+  # The workload and comments charts keep reading every agent.
+  agent_kpis:
+    dialect: duckdb
+    sql: |
+      with b as (
+        select cast('{{ date_range[0] }}' as date) as s, cast('{{ date_range[1] }}' as date) as e
+      ), w as (
+        select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) as date) as ps from b
+      ), t as (
+        select t.*, cast(t.created_at as date) >= w.s as cur
+        from {{ ref('zendesk__ticket_metrics') }} t
+        cross join w
+        where t.status is distinct from 'deleted' and not coalesce(t._fivetran_deleted, false)
+          and t.assignee_name is not null
+          and cast(t.created_at as date) >= w.ps and cast(t.created_at as date) <= w.e
+          and {{ filter('t.assignee_name', assignee) }}
+          and {{ filter('t.group_name', group) }}
+          and {{ filter('t.created_channel', channel) }}
+      ), m as (
+        select
+          sum(case when cur then 1 else 0 end) as tickets,
+          sum(case when not cur then 1 else 0 end) as p_tickets,
+          sum(case when cur and status in ('solved', 'closed') then 1 else 0 end) as solved,
+          sum(case when not cur and status in ('solved', 'closed') then 1 else 0 end) as p_solved,
+          sum(case when cur and is_one_touch_resolution then 1.0 else 0.0 end)
+            / nullif(sum(case when cur and status in ('solved', 'closed') then 1 else 0 end), 0) as one_touch,
+          sum(case when not cur and is_one_touch_resolution then 1.0 else 0.0 end)
+            / nullif(sum(case when not cur and status in ('solved', 'closed') then 1 else 0 end), 0) as p_one_touch,
+          sum(case when cur then count_public_agent_comments else 0 end) as public_comments,
+          sum(case when not cur then count_public_agent_comments else 0 end) as p_public,
+          sum(case when cur then count_internal_comments else 0 end) as internal_comments,
+          sum(case when not cur then count_internal_comments else 0 end) as p_internal
+        from t
+      )
+      select tickets, solved, one_touch, public_comments, internal_comments,
+        (tickets - p_tickets) / nullif(p_tickets, 0) as tickets_delta,
+        (solved - p_solved) / nullif(p_solved, 0) as solved_delta,
+        100 * (one_touch - p_one_touch) as one_touch_delta_pts,
+        (public_comments - p_public) / nullif(p_public, 0) as public_delta,
+        (internal_comments - p_internal) / nullif(p_internal, 0) as internal_delta
+      from m
+
+  agent_table:
+    dialect: duckdb
+    sql: |
+      select *
+      from {{ queries.agent_summary }}
+      where rated_tickets >= {{ min_rated }}
+      order by tickets desc, assignee_name
+
+  top_agents:
+    dialect: duckdb
+    sql: |
+      select assignee_name, tickets
+      from {{ queries.agent_summary }}
+      order by tickets desc, assignee_name
+      limit 15
+
+  agent_comments:
+    dialect: duckdb
+    sql: |
+      with c as (
+        select assignee_name,
+          sum(count_public_agent_comments) as public_comments,
+          sum(count_internal_comments) as internal_comments
+        from {{ ref('zendesk__ticket_metrics') }}
+        where status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+          and assignee_name is not null
+          and {{ filter_date_range('created_at', date_range) }}
+          and {{ filter('assignee_name', assignee) }}
+          and {{ filter('group_name', group) }}
+          and {{ filter('created_channel', channel) }}
+        group by 1
+      ),
+      top as (
+        select assignee_name, public_comments + internal_comments as total_comments
+        from c order by total_comments desc, assignee_name limit 15
+      )
+      select c.assignee_name, 'Public' as comment_type, c.public_comments as comments, t.total_comments
+      from c join top t using (assignee_name)
+      union all
+      select c.assignee_name, 'Internal', c.internal_comments, t.total_comments
+      from c join top t using (assignee_name)
+      order by total_comments desc, assignee_name, comment_type
+
+charts:
+  tickets_kpi:
+    label: Tickets
+    query: agent_kpis
+    type: kpi
+    value: tickets
+    support:
+      value: tickets_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
+  solved_kpi:
+    label: Solved
+    query: agent_kpis
+    type: kpi
+    value: solved
+    support:
+      value: solved_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
+  one_touch_kpi:
+    label: One-touch solved
+    query: agent_kpis
+    type: kpi
+    value: one_touch
+    support:
+      value: one_touch_delta_pts
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: percent_whole
+      support:
+        format: percentage_points_delta
+
+  public_kpi:
+    label: Public comments
+    query: agent_kpis
+    type: kpi
+    value: public_comments
+    support:
+      value: public_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
+  internal_kpi:
+    label: Internal comments
+    query: agent_kpis
+    type: kpi
+    value: internal_comments
+    support:
+      value: internal_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
+  summary_table:
+    title: Agent Summary
+    subtitle: Who needs support or recognition? Agents with at least the minimum rated tickets; red CSAT is below your target
+    query: agent_table
+    type: table
+    style:
+      pagination:
+        page_rows: 10
+        mode: pages
+      columns:
+        assignee_name:
+          label: Agent
+        tickets:
+          format: integer
+          align: right
+        solved:
+          format: integer
+          align: right
+        median_first_reply_seconds:
+          label: Median first reply
+          format: duration
+          align: right
+        median_resolution_seconds:
+          label: Median resolution
+          format: duration
+          align: right
+        rated_tickets:
+          label: Rated
+          format: integer
+          align: right
+        csat_rate:
+          label: CSAT (%)
+          format: percent_whole
+          align: right
+        one_touch_rate:
+          label: One-touch (%)
+          format: percent_whole
+          align: right
+        avg_handoffs:
+          label: Avg Handoffs
+          format: one_decimal
+          align: right
+      row:
+        conditional:
+          _csat_below_target:
+            - eq: true
+              columns:
+                csat_rate:
+                  tone: negative
+                  glyph: "●"
+
+  workload_chart:
+    title: Tickets by Agent
+    subtitle: Who carries the load? Top 15
+    query: top_agents
+    type: bar
+    x: assignee_name
+    y: tickets
+
+  comments_chart:
+    title: Agent Comments
+    subtitle: How much effort goes into tickets? Top 15
+    query: agent_comments
+    type: bar
+    x: assignee_name
+    y: comments
+    color: comment_type
+    sort:
+      by: total_comments
+      order: desc
+    style:
+      stack: zero
+
+rows:
+  - text: |
+      [Overview](./overview) · [Backlog](./backlog) · **Agent performance** · [SLA](./sla) · [Satisfaction](./satisfaction)
+  - cols: [tickets_kpi, solved_kpi, one_touch_kpi, public_kpi, internal_kpi]
+  - summary_table
+  - cols: [workload_chart, comments_chart]
+  - text: |
+      Zendesk equivalents: [Assignee activity](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title10) · [Agent updates](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title13)

@@ -3,6 +3,14 @@
 
 This dbt package transforms data from Fivetran's Zendesk connector into analytics-ready tables.
 
+<p align="center">
+<a href="https://github.com/fivetran/dbt_zendesk#dashboards-with-dbt-charts">
+    <img src="https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/dbt_charts/overview.png" alt="Zendesk Support Overview dashboard rendered by dbt Charts" width="75%">
+</a>
+</p>
+
+<p align="center"><em>The Zendesk Support Overview dashboard, one of the dbt Charts dashboards included in this package. <a href="https://github.com/fivetran/dbt_zendesk#dashboards-with-dbt-charts">Learn how to set up the dashboards</a>.</em></p>
+
 ## Resources
 
 - Number of materialized models¹: 82
@@ -45,14 +53,40 @@ By default, this package materializes the following final tables:
 
 ---
 
-## Visualizations
-Many of the above reports are now configurable for [visualization via Streamlit](https://github.com/fivetran/streamlit_zendesk). Check out some [sample reports here](https://fivetran-zendesk.streamlit.app/).
+## Dashboards with dbt Charts
 
-<p align="center">
-<a href="https://fivetran-zendesk.streamlit.app/">
-    <img src="https://raw.githubusercontent.com/fivetran/dbt_zendesk/main/images/sla_policy_streamlit_example.png" alt="Zendesk Streamlit App" width="75%">
-</a>
-</p>
+This package includes Zendesk dashboards for [dbt Charts](https://dbtcharts.com). They read the models this package builds in your warehouse. You can also ask questions about your data with the [AI Wizard](https://docs.dbtcharts.com/platform/ai-wizard/) or the [MCP connector](https://docs.dbtcharts.com/platform/claude-chatgpt-connector/).
+
+| Dashboard | Who it's for and what it answers |
+|---|---|
+| [Support Overview](https://github.com/fivetran/dbt_zendesk/blob/main/charts/overview.yml) | For support leads checking how the team is doing this period: ticket volume and reply and resolution times against the last period. |
+| [Ticket Backlog](https://github.com/fivetran/dbt_zendesk/blob/main/charts/backlog.yml) | For team leads and queue owners deciding what to work next: what is unsolved, how old it is, and what has had no reply. |
+| [SLA Attainment](https://github.com/fivetran/dbt_zendesk/blob/main/charts/sla.yml) | For managers tracking SLA commitments: where targets are met or missed. |
+| [Agent Performance](https://github.com/fivetran/dbt_zendesk/blob/main/charts/agent-performance.yml) | For managers coaching their team: workload, reply speed and resolution by agent. |
+| [Customer Satisfaction](https://github.com/fivetran/dbt_zendesk/blob/main/charts/satisfaction.yml) | For anyone watching CSAT: how it trends and where it dips by channel and group. |
+
+The Ticket Backlog dashboard uses ticket field history. Keep the default `status` and `priority` fields in `ticket_field_history_columns` so everything runs correctly. If you change that list, run `dbt run --full-refresh`.
+
+### Option 1: Use dbt Charts Cloud
+1. Add this package to your `packages.yml` and run it in your warehouse.
+2. Connect your dbt repository to [dbt Charts](https://dbtcharts.com).
+3. Connect your warehouse. Set the default source to your dbt target's database and base schema, without the suffix dbt adds for this package. See the [connection guide](https://docs.dbtcharts.com/platform/connections/).
+4. The Zendesk dashboards appear in your project under `zendesk/`.
+5. Open the dashboards. Use the [AI Wizard](https://docs.dbtcharts.com/platform/ai-wizard/) to ask questions or change them.
+
+### Option 2: Run locally
+1. Add this package to your `packages.yml`.
+2. Run:
+```bash
+pip install --upgrade dbt-charts
+dbt deps && dbt run
+dct serve
+```
+`dct serve` reads your dbt profile, so run it from your dbt project. The dashboards appear on your local server at `/zendesk/`. You don't need any other setup.
+
+To work with AI locally, connect Claude or ChatGPT through the [MCP connector](https://docs.dbtcharts.com/platform/claude-chatgpt-connector/), or point a coding agent at your project with the [dct CLI](https://docs.dbtcharts.com/cli/ai-cli-and-mcp/).
+
+Earlier reports were also available for [visualization via Streamlit](https://github.com/fivetran/streamlit_zendesk) ([sample reports](https://fivetran-zendesk.streamlit.app/)).
 
 ## Prerequisites
 To use this dbt package, you must have the following:
@@ -74,7 +108,7 @@ Include the following zendesk package version in your `packages.yml` file:
 ```yml
 packages:
   - package: fivetran/zendesk
-    version: [">=1.11.0", "<1.12.0"]
+    version: [">=1.12.0", "<1.13.0"]
 ```
 > All required sources and staging models are now bundled into this transformation package. Do not include `fivetran/zendesk_source` in your `packages.yml` since this package has been deprecated.
 
