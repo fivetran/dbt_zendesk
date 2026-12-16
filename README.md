@@ -67,22 +67,34 @@ This package includes Zendesk dashboards for [dbt Charts](https://dbtcharts.com)
 
 The Ticket Backlog dashboard uses ticket field history. Keep the default `status` and `priority` fields in `ticket_field_history_columns` so everything runs correctly. If you change that list, run `dbt run --full-refresh`.
 
-### Option 1: Use dbt Charts Cloud
-1. Add this package to your `packages.yml` and run it in your warehouse.
-2. Connect your dbt repository to [dbt Charts](https://dbtcharts.com).
-3. Connect your warehouse. Set the default source to your dbt target's database and base schema, without the suffix dbt adds for this package. See the [connection guide](https://docs.dbtcharts.com/platform/connections/).
+### Option 1: Use dbt Charts Platform
+1. Add this package to your `packages.yml` and run all its output models in your warehouse with `dbt run`.
+2. Connect your dbt repository to [the hosted dbt Charts product](https://dbtcharts.com). See [Create a project](https://docs.dbtcharts.com/platform/getting-started/#create-a-project) in the getting started guide.
+3. [Connect your warehouse](https://docs.dbtcharts.com/platform/getting-started/#connect-your-warehouse) with a read-only credential, not the one your dbt project builds with. Set the default source to your production dbt target's database and base schema. See [Data connections](https://docs.dbtcharts.com/platform/connections/) for the fields for each warehouse.
 4. The Zendesk dashboards appear in your project under `zendesk/`.
-5. Open the dashboards. Use the [AI Wizard](https://docs.dbtcharts.com/platform/ai-wizard/) to ask questions or change them.
+5. Open the dashboards. Use the [AI Wizard](https://docs.dbtcharts.com/platform/ai-wizard/) to ask questions or change them. When you change a dashboard, dbt Charts opens a pull request against your dbt repository.
 
 ### Option 2: Run locally
+This option requires dbt Charts 0.13.0 or later.
+
 1. Add this package to your `packages.yml`.
-2. Run:
+2. Install dbt Charts with the extra for your warehouse, such as `bigquery` or `snowflake`. See the [installation guide](https://docs.dbtcharts.com/guides/installation/#warehouse-adapters) for every warehouse.
+   - **dbt v2:** Install dbt Charts as a standalone tool so it doesn't replace your `dbt` command.
+     ```bash
+     uv tool install --upgrade "dbt-charts[snowflake]"
+     ```
+     Don't `pip install dbt-charts` into the environment you use for dbt v2. See the [dbt v2 guide](https://docs.dbtcharts.com/guides/dbt-fusion/).
+   - **dbt Core 1.x:** Install dbt Charts into the same environment as dbt.
+     ```bash
+     pip install --upgrade "dbt-charts[snowflake]"
+     ```
+3. From your dbt project, run:
 ```bash
-pip install --upgrade dbt-charts
 dbt deps && dbt run
 dct serve
 ```
-`dct serve` reads your dbt profile, so run it from your dbt project. The dashboards appear on your local server at `/zendesk/`. You don't need any other setup.
+
+`dct serve` reads your dbt profile, so run it from your dbt project. It prints a local URL. Open the URL in your browser. The dashboards appear on your local server at `/zendesk/`. You don't need any other setup.
 
 To work with AI locally, connect Claude or ChatGPT through the [MCP connector](https://docs.dbtcharts.com/platform/claude-chatgpt-connector/), or point a coding agent at your project with the [dct CLI](https://docs.dbtcharts.com/cli/ai-cli-and-mcp/).
 
