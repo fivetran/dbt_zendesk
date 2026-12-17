@@ -64,7 +64,7 @@ queries:
     dialect: duckdb
     sql: |
       select distinct created_channel as channel
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
       where created_channel is not null
         and date_day = (select max(date_day) from {{ ref('zendesk__ticket_backlog') }})
       order by 1
@@ -73,7 +73,7 @@ queries:
     dialect: duckdb
     sql: |
       select distinct assignee_name
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
       where assignee_name is not null
         and date_day = (select max(date_day) from {{ ref('zendesk__ticket_backlog') }})
       order by 1
@@ -82,7 +82,7 @@ queries:
     dialect: duckdb
     sql: |
       select max(date_day) as date_day
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
 
   kpis:
     dialect: duckdb
@@ -93,7 +93,7 @@ queries:
         sum(case when status = 'open' then 1 else 0 end) as open_now,
         sum(case when status = 'pending' then 1 else 0 end) as pending_now,
         sum(case when status = 'hold' then 1 else 0 end) as hold_now
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
       where date_day = (select date_day from {{ queries.latest_day }})
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
@@ -105,7 +105,7 @@ queries:
     sql: |
       select
         sum(case when coalesce(m.total_agent_replies, 0) = 0 then 1 else 0 end) as unreplied_now
-      from {{ ref('zendesk__ticket_backlog') }} b
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) b
       left join {{ ref('zendesk__ticket_metrics') }} m
         on m.ticket_id = b.ticket_id and m.source_relation = b.source_relation
       where b.date_day = (select date_day from {{ queries.latest_day }})
@@ -130,7 +130,7 @@ queries:
             when date_diff('day', cast(m.created_at as date), current_date) < 7 then 3
             when date_diff('day', cast(m.created_at as date), current_date) < 30 then 4
             else 5 end as bucket_order
-        from {{ ref('zendesk__ticket_backlog') }} b
+        from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) b
         left join {{ ref('zendesk__ticket_metrics') }} m
           on m.ticket_id = b.ticket_id and m.source_relation = b.source_relation
         where b.date_day = (select date_day from {{ queries.latest_day }})
@@ -146,7 +146,7 @@ queries:
     dialect: duckdb
     sql: |
       select date_day, status, count(*) as tickets
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
       where {{ filter_date_range('date_day', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
@@ -159,7 +159,7 @@ queries:
     dialect: duckdb
     sql: |
       select date_day, coalesce(priority, 'none') as priority, count(*) as tickets
-      from {{ ref('zendesk__ticket_backlog') }}
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
       where {{ filter_date_range('date_day', date_range) }}
         and {{ filter('priority', priority) }}
         and {{ filter('status', status) }}
@@ -181,7 +181,7 @@ queries:
         date_diff('day', cast(m.created_at as date), current_date) as age_days,
         case when coalesce(m.total_agent_replies, 0) = 0 then 'No reply' else 'Replied' end as reply_state,
         case when coalesce(cast({{ zendesk_subdomain }} as varchar), '') = '' then '' else 'https://' || cast({{ zendesk_subdomain }} as varchar) || '.zendesk.com/agent/tickets/' || cast(b.ticket_id as varchar) end as ticket_url
-      from {{ ref('zendesk__ticket_backlog') }} b
+      from (select x.* from {{ ref('zendesk__ticket_backlog') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) b
       left join {{ ref('zendesk__ticket_metrics') }} m
         on m.ticket_id = b.ticket_id and m.source_relation = b.source_relation
       where b.date_day = (select date_day from {{ queries.latest_day }})
