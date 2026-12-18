@@ -89,12 +89,14 @@ This option requires dbt Charts 0.13.0 or later.
      pip install --upgrade "dbt-charts[snowflake]"
      ```
 3. From your dbt project, run:
-```bash
-dbt deps && dbt run
-dct serve
-```
-
-`dct serve` reads your dbt profile, so run it from your dbt project. It prints a local URL. Open the URL in your browser. The dashboards appear on your local server at `/zendesk/`. You don't need any other setup.
+   ```bash
+   dbt deps && dbt run
+   ```
+4. Start the dashboards:
+   ```bash
+   dct serve
+   ```
+   `dct serve` reads your dbt profile, so run it from your dbt project. It prints a local URL. Open the URL in your browser. The dashboards appear on your local server at `/zendesk/`. You don't need any other setup.
 
 To work with AI locally, connect Claude or ChatGPT through the [MCP connector](https://docs.dbtcharts.com/platform/claude-chatgpt-connector/), or point a coding agent at your project with the [dct CLI](https://docs.dbtcharts.com/cli/ai-cli-and-mcp/).
 
