@@ -1,0 +1,367 @@
+title: Zendesk SLA Attainment
+notes: |
+  Arrows compare with the previous period of the same length.
+  Counts SLA events (not tickets) by the date the SLA was applied. Times are business or calendar minutes (see the basis column). The heatmap uses UTC plus the offset you set. Attainment turns red below the target you set. The weekly line is a 4-week trailing average of weekly attainment per metric.
+  SLA events, breaches, and attainment by policy and metric from
+  `zendesk__sla_policies`, counting completed events only: the model flags
+  an in-flight event as `is_active_sla` with its breach outcome still
+  unknown. Requires the package's SLA models, which are on by default and
+  off when `using_schedules` or `using_sla_policy` is false.
+  Weekly columns count completed SLA events as achieved or breached. Weeks without completed
+  events have no column.
+
+links:
+  open: new_tab
+
+text: |
+  For a support manager tracking service promises.
+
+style:
+  variables:
+    position: top
+
+variables:
+  date_range:
+    label: SLA applied between
+    input: daterange
+    default: last_90_days
+
+  metric:
+    input: multiselect
+    options:
+      query: metrics
+
+  policy:
+    input: multiselect
+    options:
+      query: policies
+
+  attainment_target:
+    label: Red attainment below (%)
+    data_type: number
+    min: 50
+    max: 100
+    step: 1
+    default: 90
+
+  hour_format:
+    label: Show hours as
+    options:
+      static: [24-hour, AM/PM]
+    default: 24-hour
+
+  utc_offset:
+    label: Hours from UTC
+    data_type: number
+    min: -12
+    max: 14
+    step: 1
+    default: 0
+
+queries:
+  policies:
+    dialect: duckdb
+    sql: |
+      select distinct sla_policy_name
+      from (select x.* from {{ ref('zendesk__sla_policies') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
+      where sla_policy_name is not null
+      order by 1
+
+  metrics:
+    dialect: duckdb
+    sql: |
+      select distinct metric
+      from (select x.* from {{ ref('zendesk__sla_policies') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
+      order by 1
+
+  kpis:
+    dialect: duckdb
+    sql: |
+      with b as (
+        select cast('{{ date_range[0] }}' as date) as s, cast('{{ date_range[1] }}' as date) as e
+      ), w as (
+        select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) as date) as ps from b
+      )
+      select *, coalesce(attainment_rate < {{ attainment_target }} / 100.0, false) as _below_target
+      from (
+      select
+        sum(case when cur then 1 else 0 end) as sla_events,
+        sum(case when cur and is_sla_breach then 1 else 0 end) as breaches,
+        sum(case when cur and not is_sla_breach then 1.0 else 0.0 end) / nullif(sum(case when cur then 1 else 0 end), 0) as attainment_rate,
+        100 * (
+          sum(case when cur and not is_sla_breach then 1.0 else 0.0 end) / nullif(sum(case when cur then 1 else 0 end), 0)
+          - sum(case when not cur and not is_sla_breach then 1.0 else 0.0 end) / nullif(sum(case when not cur then 1 else 0 end), 0)
+        ) as attainment_delta_pts,
+        (sum(case when cur then 1.0 else 0.0 end) - sum(case when cur then 0.0 else 1.0 end))
+          / nullif(sum(case when cur then 0.0 else 1.0 end), 0) as sla_events_delta
+      from (
+        select p.*, cast(p.sla_applied_at as date) >= w.s as cur
+        from (select x.* from {{ ref('zendesk__sla_policies') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) p
+        cross join w
+        where not p.is_active_sla
+          and cast(p.sla_applied_at as date) >= w.ps and cast(p.sla_applied_at as date) <= w.e
+          and {{ filter('p.metric', metric) }}
+          and {{ filter('p.sla_policy_name', policy) }}
+      ) p
+      ) kpi_rows
+
+  by_policy:
+    dialect: duckdb
+    sql: |
+      select *, coalesce(attainment_rate < {{ attainment_target }} / 100.0, false) as _below_target
+      from (
+      select
+        coalesce(sla_policy_name, 'Unknown policy') as sla_policy_name,
+        count(*) as sla_events,
+        sum(case when is_sla_breach then 1 else 0 end) as breaches,
+        (sum(case when is_sla_breach then 0.0 else 1.0 end)) / nullif(count(*), 0) as attainment_rate
+      from (select x.* from {{ ref('zendesk__sla_policies') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
+      where not is_active_sla
+        and {{ filter_date_range('sla_applied_at', date_range) }}
+        and {{ filter('metric', metric) }}
+        and {{ filter('sla_policy_name', policy) }}
+      group by 1
+      ) policies
+      order by breaches desc
+
+  breaches_by_weekday_hour:
+    dialect: duckdb
+    sql: |
+      with days as (
+        select 1 as day_number union all select 2 union all select 3 union all select 4
+        union all select 5 union all select 6 union all select 7
+      ), hours as (
+        select u.n + 10 * t.n as hour_of_day
+        from (select 0 as n union all select 1 union all select 2 union all select 3 union all select 4
+          union all select 5 union all select 6 union all select 7 union all select 8 union all select 9) u
+        cross join (select 0 as n union all select 1 union all select 2) t
+        where u.n + 10 * t.n < 24
+      ), cells as (
+        select day_number, hour_of_day, count(*) as breaches
+        from (
+          select
+            mod(datediff('day', cast('1900-01-01' as date), cast(sla_breach_at as date)) + cast(floor((cast(extract(hour from sla_breach_at) as integer) + cast({{ utc_offset }} as integer)) / 24.0) as integer) + 7, 7) + 1 as day_number,
+            mod(cast(extract(hour from sla_breach_at) as integer) + cast({{ utc_offset }} as integer) + 48, 24) as hour_of_day
+          from (select x.* from {{ ref('zendesk__sla_policies') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
+          where not is_active_sla and is_sla_breach and sla_breach_at is not null
+            and {{ filter_date_range('sla_applied_at', date_range) }}
+            and {{ filter('metric', metric) }}
+            and {{ filter('sla_policy_name', policy) }}
+        ) b
+        group by 1, 2
+      )
+      select
+        days.day_number,
+        case days.day_number when 1 then 'Mon' when 2 then 'Tue' when 3 then 'Wed' when 4 then 'Thu' when 5 then 'Fri' when 6 then 'Sat' when 7 then 'Sun' end as weekday,
+        hours.hour_of_day,
+        case when '{{ hour_format }}' = 'AM/PM' then
+          case when hours.hour_of_day = 0 then 'Midnight'
+            when hours.hour_of_day = 12 then 'Noon'
+            when hours.hour_of_day < 12 then cast(hours.hour_of_day as varchar) || ' AM'
+            else cast(hours.hour_of_day - 12 as varchar) || ' PM' end
+          else cast(hours.hour_of_day as varchar) end as hour_label,
+        coalesce(cells.breaches, 0) as breaches,
+        days.day_number * 100 + hours.hour_of_day as sort_key
+      from days
+      cross join hours
+      left join cells on cells.day_number = days.day_number and cells.hour_of_day = hours.hour_of_day
+      order by 1, 3
+
+  attainment_smooth:
+    dialect: duckdb
+    sql: |
+      with weekly as (
+        select date_trunc('week', sla_applied_at) as week, metric,
+          sum(case when is_sla_breach then 0.0 else 1.0 end) / nullif(count(*), 0) as attainment_rate
+        from (select x.* from {{ ref('zendesk__sla_policies') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
+        where not is_active_sla
+          and {{ filter_date_range('sla_applied_at', date_range) }}
+          and {{ filter('metric', metric) }}
+          and {{ filter('sla_policy_name', policy) }}
+        group by 1, 2
+      )
+      select a.week,
+        cast(extract(month from a.week) as varchar) || '/' || cast(extract(day from a.week) as varchar) as week_of,
+        case a.metric
+          when 'first_reply_time' then 'First reply'
+          when 'next_reply_time' then 'Next reply'
+          when 'requester_wait_time' then 'Requester wait'
+          else a.metric
+        end as metric,
+        avg(b.attainment_rate) as smooth_rate
+      from weekly a
+      join weekly b
+        on b.metric = a.metric
+        and b.week <= a.week
+        and b.week > a.week - interval 28 day
+      group by 1, 2, 3
+      order by 1, 3
+
+  recent_breaches:
+    dialect: duckdb
+    sql: |
+      select
+        ticket_id,
+        coalesce(sla_policy_name, 'Unknown policy') as sla_policy_name,
+        metric,
+        case when in_business_hours then 'Business'
+          when not in_business_hours then 'Calendar' else 'Unknown' end as hours_basis,
+        target,
+        sla_elapsed_time as elapsed_minutes,
+        sla_applied_at,
+        sla_breach_at
+      from (select x.* from {{ ref('zendesk__sla_policies') }} x where exists (select 1 from {{ ref('zendesk__ticket_metrics') }} dm where dm.ticket_id = x.ticket_id and dm.source_relation = x.source_relation and dm.status is distinct from 'deleted' and not coalesce(dm._fivetran_deleted, false))) live
+      where not is_active_sla and is_sla_breach
+        and {{ filter_date_range('sla_applied_at', date_range) }}
+        and {{ filter('metric', metric) }}
+        and {{ filter('sla_policy_name', policy) }}
+      order by sla_breach_at desc
+      limit 100
+
+charts:
+  events_kpi:
+    label: SLA Events
+    query: kpis
+    type: kpi
+    value: sla_events
+    support:
+      value: sla_events_delta
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: integer
+      support:
+        format: percent_delta
+
+  breaches_kpi:
+    label: Breaches
+    query: kpis
+    type: kpi
+    value: breaches
+    style:
+      value:
+        format: integer
+
+  attainment_kpi:
+    label: Attainment
+    query: kpis
+    type: kpi
+    value: attainment_rate
+    support:
+      value: attainment_delta_pts
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: percent_whole
+      support:
+        format: percentage_points_delta
+      conditional:
+        _below_target:
+          - eq: true
+            value:
+              font:
+                color: "#b4232f"
+
+  policy_table:
+    title: By Policy
+    subtitle: Which policy misses its targets? Red is below your target
+    query: by_policy
+    type: table
+    style:
+      columns:
+        sla_policy_name:
+          label: Policy
+        sla_events:
+          label: Events
+          format: integer
+          align: right
+        breaches:
+          format: integer
+          align: right
+        attainment_rate:
+          label: Attainment (%)
+          format: percent_whole
+          align: right
+      row:
+        conditional:
+          _below_target:
+            - eq: true
+              columns:
+                attainment_rate:
+                  tone: negative
+                  glyph: "●"
+      pagination:
+        page_rows: 10
+        mode: pages
+
+  heatmap_chart:
+    title: Breaches by Day and Hour
+    subtitle: When do breaches cluster?
+    query: breaches_by_weekday_hour
+    type: heatmap
+    x: hour_label
+    y: weekday
+    color: breaches
+    sort:
+      by: sort_key
+
+  weekly_chart:
+    title: SLA Attainment per Week
+    subtitle: Is it getting worse? 4-week average by week start (month/day)
+    query: attainment_smooth
+    type: line
+    x: week_of
+    sort:
+      by: week
+    y: smooth_rate
+    color: metric
+    height: 260
+    style:
+      key:
+        type: direct
+        direct:
+          position: end
+      axis_y:
+        labels:
+          format: percent_whole
+
+  breaches_table:
+    title: Recent Breaches
+    subtitle: Which tickets breached most recently?
+    query: recent_breaches
+    type: table
+    style:
+      pagination:
+        page_rows: 10
+        mode: pages
+      columns:
+        ticket_id:
+          label: Ticket
+          format: id
+        sla_policy_name:
+          label: Policy
+        target:
+          label: Target (min)
+          format: integer
+          align: right
+        elapsed_minutes:
+          label: Elapsed (min)
+          format: integer
+          align: right
+        sla_applied_at:
+          label: SLA applied at
+        sla_breach_at:
+          label: SLA breach at
+
+rows:
+  - text: |
+      [Overview](./overview) · [Backlog](./backlog) · [Agent performance](./agent-performance) · **SLA** · [Satisfaction](./satisfaction)
+  - cols: [events_kpi, breaches_kpi, attainment_kpi]
+  - weekly_chart
+  - heatmap_chart
+  - policy_table
+  - breaches_table
+  - text: |
+      Zendesk equivalents: [SLAs](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title24)

@@ -1,0 +1,293 @@
+title: Zendesk Customer Satisfaction
+notes: |
+  Arrows compare with the previous period of the same length; CSAT turns red below 90%.
+  Counts rated tickets (good or bad) by created date; Zendesk's own dashboard uses solved date.
+  CSAT for tickets created in the selected period, from the
+  `zendesk__ticket_metrics` model. "Rated" means the customer answered good or bad;
+  `ticket_satisfaction_score` is null for every other ticket, so unsurveyed tickets
+  cannot be told apart from unanswered ones. CSAT is good ratings divided by rated tickets.
+  Rated share is rated tickets divided by all tickets. Months, channels and groups with fewer rated
+  tickets than the minimum are left out. The default window is the last 365 days.
+
+links:
+  open: new_tab
+
+text: |
+  For a customer experience owner finding where CSAT falls short.
+
+style:
+  variables:
+    position: top
+
+variables:
+  date_range:
+    label: Created between
+    input: daterange
+    default: last_365_days
+
+  channel:
+    input: multiselect
+    options:
+      query: channels
+
+  group:
+    input: multiselect
+    options:
+      query: groups
+
+  priority:
+    input: multiselect
+    options:
+      static: [urgent, high, normal, low]
+
+  min_rated:
+    label: Minimum rated tickets
+    data_type: number
+    min: 0
+    max: 50
+    step: 1
+    default: 5
+
+queries:
+  groups:
+    dialect: duckdb
+    sql: |
+      select distinct group_name
+      from {{ ref('zendesk__ticket_metrics') }}
+      where group_name is not null
+        and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+      order by 1
+
+  channels:
+    dialect: duckdb
+    sql: |
+      select distinct created_channel as channel
+      from {{ ref('zendesk__ticket_metrics') }}
+      where created_channel is not null
+        and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+      order by 1
+
+  kpis:
+    dialect: duckdb
+    sql: |
+      with b as (
+        select cast('{{ date_range[0] }}' as date) as s, cast('{{ date_range[1] }}' as date) as e
+      ), w as (
+        select s, e, cast(s - cast(datediff('day', s, e) + 1 as integer) as date) as ps from b
+      )
+      select *, coalesce(csat_rate < 0.9, false) as _csat_below_target
+      from (
+      select
+        sum(case when cur and ticket_satisfaction_score = 'good' then 1 else 0 end) as good_tickets,
+        sum(case when cur and ticket_satisfaction_score = 'bad' then 1 else 0 end) as bad_tickets,
+        sum(case when cur and ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+          / nullif(sum(case when cur and ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0) as csat_rate,
+        100 * (
+          sum(case when cur and ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+            / nullif(sum(case when cur and ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0)
+          - sum(case when not cur and ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+            / nullif(sum(case when not cur and ticket_satisfaction_score in ('good', 'bad') then 1 else 0 end), 0)
+        ) as csat_delta_pts,
+        sum(case when cur and ticket_satisfaction_score in ('good', 'bad') then 1.0 else 0.0 end)
+          / nullif(sum(case when cur then 1 else 0 end), 0) as rated_share,
+        sum(case when cur and is_bad_to_good_satisfaction_score then 1 else 0 end) as bad_to_good_tickets
+      from (
+        select t.*, cast(t.created_at as date) >= w.s as cur
+        from {{ ref('zendesk__ticket_metrics') }} t
+        cross join w
+        where t.status is distinct from 'deleted' and not coalesce(t._fivetran_deleted, false)
+          and cast(t.created_at as date) >= w.ps and cast(t.created_at as date) <= w.e
+          and {{ filter('t.created_channel', channel) }}
+          and {{ filter('t.group_name', group) }}
+          and {{ filter('t.priority', priority) }}
+      ) t
+      ) kpi_rows
+
+  csat_by_month:
+    dialect: duckdb
+    sql: |
+      select
+        date_trunc('month', created_at) as month,
+        sum(case when ticket_satisfaction_score = 'good' then 1.0 else 0.0 end)
+          / nullif(count(*), 0) as csat_rate
+      from {{ ref('zendesk__ticket_metrics') }}
+      where ticket_satisfaction_score in ('good', 'bad')
+        and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+        and {{ filter_date_range('created_at', date_range) }}
+        and {{ filter('created_channel', channel) }}
+        and {{ filter('group_name', group) }}
+        and {{ filter('priority', priority) }}
+      group by 1
+      having count(*) >= {{ min_rated }}
+      order by 1
+
+  csat_by_channel:
+    dialect: duckdb
+    sql: |
+      with rated as (
+        select
+          coalesce(created_channel, 'unknown') as channel,
+          count(*) as rated_tickets,
+          sum(case when ticket_satisfaction_score = 'good' then 1.0 else 0.0 end) as good_tickets
+        from {{ ref('zendesk__ticket_metrics') }}
+        where ticket_satisfaction_score in ('good', 'bad')
+          and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+          and {{ filter_date_range('created_at', date_range) }}
+          and {{ filter('created_channel', channel) }}
+          and {{ filter('group_name', group) }}
+          and {{ filter('priority', priority) }}
+        group by 1
+      )
+      select
+        channel,
+        rated_tickets,
+        good_tickets / rated_tickets
+          - (select sum(good_tickets) / sum(rated_tickets) from rated) as csat_vs_overall
+      from rated
+      where rated_tickets >= {{ min_rated }}
+      order by csat_vs_overall desc
+
+  csat_by_group:
+    dialect: duckdb
+    sql: |
+      with rated as (
+        select
+          coalesce(group_name, 'No group') as group_name,
+          count(*) as rated_tickets,
+          sum(case when ticket_satisfaction_score = 'good' then 1.0 else 0.0 end) as good_tickets
+        from {{ ref('zendesk__ticket_metrics') }}
+        where ticket_satisfaction_score in ('good', 'bad')
+          and status is distinct from 'deleted' and not coalesce(_fivetran_deleted, false)
+          and {{ filter_date_range('created_at', date_range) }}
+          and {{ filter('created_channel', channel) }}
+          and {{ filter('group_name', group) }}
+          and {{ filter('priority', priority) }}
+        group by 1
+      )
+      select
+        group_name,
+        rated_tickets,
+        good_tickets / rated_tickets
+          - (select sum(good_tickets) / sum(rated_tickets) from rated) as csat_vs_overall
+      from rated
+      where rated_tickets >= {{ min_rated }}
+      order by csat_vs_overall asc
+      limit 10
+
+charts:
+  csat_kpi:
+    label: CSAT
+    query: kpis
+    type: kpi
+    value: csat_rate
+    support:
+      value: csat_delta_pts
+      label: vs prior period
+      good: up
+    style:
+      value:
+        format: percent_whole
+      support:
+        format: percentage_points_delta
+      conditional:
+        _csat_below_target:
+          - eq: true
+            value:
+              font:
+                color: "#b4232f"
+
+  response_kpi:
+    label: Tickets rated
+    query: kpis
+    type: kpi
+    value: rated_share
+    style:
+      value:
+        format: percent_whole
+
+  good_kpi:
+    label: Good ratings
+    query: kpis
+    type: kpi
+    value: good_tickets
+    style:
+      value:
+        format: integer
+
+  bad_kpi:
+    label: Bad ratings
+    query: kpis
+    type: kpi
+    value: bad_tickets
+    style:
+      value:
+        format: integer
+
+  recovered_kpi:
+    label: Bad to good
+    query: kpis
+    type: kpi
+    value: bad_to_good_tickets
+    style:
+      value:
+        format: integer
+
+  month_chart:
+    title: CSAT by Month
+    subtitle: Is satisfaction improving?
+    query: csat_by_month
+    type: line
+    x: month
+    y: csat_rate
+    y_label: CSAT
+    style:
+      axis_y:
+        labels:
+          format: percent_whole
+
+  channel_chart:
+    title: CSAT by Channel
+    subtitle: Which channel disappoints?
+    query: csat_by_channel
+    type: bar
+    x: channel
+    y: csat_vs_overall
+    y_label: Points vs overall CSAT
+    style:
+      orientation: horizontal
+      axis_y:
+        labels:
+          format: percent_whole
+      marks:
+        bar:
+          labels:
+            visible: true
+            format: percent_whole
+
+  group_chart:
+    title: CSAT by Group
+    subtitle: Which team disappoints? 10 lowest groups
+    query: csat_by_group
+    type: bar
+    x: group_name
+    y: csat_vs_overall
+    y_label: Points vs overall CSAT
+    style:
+      orientation: horizontal
+      axis_y:
+        labels:
+          format: percent_whole
+      marks:
+        bar:
+          labels:
+            visible: true
+            format: percent_whole
+
+rows:
+  - text: |
+      [Overview](./overview) · [Backlog](./backlog) · [Agent performance](./agent-performance) · [SLA](./sla) · **Satisfaction**
+  - cols: [csat_kpi, response_kpi, good_kpi, bad_kpi, recovered_kpi]
+  - month_chart
+  - cols: [channel_chart, group_chart]
+  - text: |
+      Zendesk equivalents: [Satisfaction](https://support.zendesk.com/hc/en-us/articles/4408835846810-Analyzing-your-Support-ticket-activity-and-agent-performance#ariaid-title21)
