@@ -1,4 +1,4 @@
-{{ config(enabled=var('using_user_role_histories', True) and var('using_audit_log', False)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('using_user_role_histories', True) and var('using_audit_log', False)) }}
 
 with audit_logs as (
     select

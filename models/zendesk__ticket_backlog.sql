@@ -1,5 +1,5 @@
 --This model will only run if 'status' is included within the `ticket_field_history_columns` variable.
-{{ config(enabled = 'status' in var('ticket_field_history_columns')) }}
+{{ config(enabled = var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and 'status' in var('ticket_field_history_columns')) }}
 
 --Passes through the upstream columns as-is, rather than re-resolving custom field names.
 {% set ticket_field_history_relation_columns = adapter.get_columns_in_relation(ref('zendesk__ticket_field_history')) %}

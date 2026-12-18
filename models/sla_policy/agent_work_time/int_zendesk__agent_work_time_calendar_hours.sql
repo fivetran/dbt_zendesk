@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true)) }}
+
 -- Calculate breach time for agent work time, calendar hours
 with agent_work_time_filtered_statuses as (
 

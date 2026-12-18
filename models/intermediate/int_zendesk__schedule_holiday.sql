@@ -1,4 +1,4 @@
-{{ config(enabled=var('using_schedules', True) and var('using_holidays', True)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('using_schedules', True) and var('using_holidays', True)) }}
 
 with schedule as (
     select *

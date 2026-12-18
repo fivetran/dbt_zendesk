@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true)) }}
+
 --REPLY TIME SLA
 -- step 2, figure out when the sla will breach for sla's in calendar hours. The calculation is relatively straightforward.
 

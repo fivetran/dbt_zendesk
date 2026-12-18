@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true)) }}
+
 
 with base as (
 

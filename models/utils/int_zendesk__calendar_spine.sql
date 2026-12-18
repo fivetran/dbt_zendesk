@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true)) }}
+
 -- depends_on: {{ ref('stg_zendesk__ticket') }}
 with spine as (
 

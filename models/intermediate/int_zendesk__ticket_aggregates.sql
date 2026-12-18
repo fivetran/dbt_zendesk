@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true)) }}
+
 with tickets as (
   select *
   from {{ ref('stg_zendesk__ticket') }}

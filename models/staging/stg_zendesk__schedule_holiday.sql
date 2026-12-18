@@ -1,5 +1,5 @@
 --To disable this model, set the using_schedules or using_holidays variable within your dbt_project.yml file to False.
-{{ config(enabled=var('using_schedules', True) and var('using_holidays', True)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('using_schedules', True) and var('using_holidays', True)) }}
 
 with base as (
 

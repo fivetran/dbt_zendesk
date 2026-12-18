@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true)) }}
+
 -- this model enriches the ticket table with ticket-related dimensions.  This table will not include any metrics.
 -- for metrics, see ticket_metrics!
 

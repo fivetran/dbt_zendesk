@@ -1,4 +1,4 @@
-{{ config(enabled=var('using_schedules', True)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('using_schedules', True)) }}
 
 with timezone as (
 

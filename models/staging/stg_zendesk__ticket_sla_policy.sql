@@ -1,5 +1,5 @@
 --To disable this model, set the using_ticket_sla_policy variable within your dbt_project.yml file to False.
-{{ config(enabled=var('using_ticket_sla_policy', True)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('using_ticket_sla_policy', True)) }}
 
 with base as (
 

@@ -1,5 +1,6 @@
 {{
     config(
+        enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true),
         materialized='incremental',
         partition_by = {'field': 'date_day', 'data_type': 'date', 'granularity': 'month'} if target.type not in ['spark', 'databricks', 'duckdb'] else ['date_day'],
         unique_key='ticket_day_id',

@@ -1,4 +1,4 @@
-{{ config(enabled=var('zendesk__unstructured_enabled', False)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('zendesk__unstructured_enabled', False)) }}
 
 with tickets as (
     select *

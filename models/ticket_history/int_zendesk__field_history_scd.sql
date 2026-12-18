@@ -1,5 +1,5 @@
 -- model needs to materialize as a table to avoid erroneous null values
-{{ config( materialized='table') }} 
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true),  materialized='table') }} 
 
 {% set ticket_columns = adapter.get_columns_in_relation(ref('int_zendesk__field_history_pivot')) %}
 

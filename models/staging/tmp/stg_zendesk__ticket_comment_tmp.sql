@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true)) }}
+
 {{
     fivetran_utils.union_connections(
         connection_dictionary='zendesk_sources', 

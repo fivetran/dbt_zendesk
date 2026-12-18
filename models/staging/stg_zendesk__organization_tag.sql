@@ -1,5 +1,5 @@
 --To disable this model, set the using_organization_tags variable within your dbt_project.yml file to False.
-{{ config(enabled=var('using_organization_tags', True) and var('using_organizations', True)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('using_organization_tags', True) and var('using_organizations', True)) }}
 
 with base as (
 

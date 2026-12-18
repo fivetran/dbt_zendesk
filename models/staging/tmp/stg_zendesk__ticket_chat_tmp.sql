@@ -1,4 +1,4 @@
-{{ config(enabled=var('using_ticket_chat', False)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('using_ticket_chat', False)) }}
 
 {{
     fivetran_utils.union_connections(

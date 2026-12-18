@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true)) }}
+
 {% set using_user_role_histories = var('using_user_role_histories', True) and var('using_audit_log', False) %}
 
 with ticket_comment as (

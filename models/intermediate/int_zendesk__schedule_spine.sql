@@ -1,4 +1,4 @@
-{{ config(enabled=var('using_schedules', True)) }}
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true) and var('using_schedules', True)) }}
 
 /*
     This model generates `valid_from` and `valid_until` timestamps for each schedule start_time and stop_time, 

@@ -1,3 +1,5 @@
+{{ config(enabled=var('ctxt__using_zendesk', true) and var('ctxt__zendesk_run_all_models', true)) }}
+
 with ticket_history as (
     select *
     from {{ ref('stg_zendesk__ticket_field_history') }}
